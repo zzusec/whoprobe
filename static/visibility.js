@@ -150,6 +150,8 @@
 
   renderReceipt(nav);
   renderLocal();
+  window.WhoInsights?.mount({ nav, node, row, byId, lab });
+  window.WhoExperiments?.({ node, row, byId });
   if (document.readyState !== "complete") window.addEventListener("load", renderLocal, { once: true });
   byId("visibilityRestore").addEventListener("click", () => renderReceipt(nav));
   run("visibilityRefresh", "visibilityReceiptError", true, async () => {
@@ -187,13 +189,14 @@
     report("visibilityDnsResult", obs.length ? "权威端所见递归查询；不能据此判定客户端到递归端是否用 DoH/DoT。" : "本轮未观测到权威查询；不能据此判定 DNS 未泄露。", values);
   });
 
-  const mediaLabels = { cookie: "Cookie", localStorage: "LocalStorage", indexedDB: "IndexedDB" };
+  const mediaLabels = { cookie: "Cookie", partitionedCookie: "标有 Partitioned 的 Cookie", localStorage: "LocalStorage", indexedDB: "IndexedDB" };
   const storageLabels = { blocked: "受限", partitioned: "按顶层站点隔离", shared: "可跨站读取", inconclusive: "未确认" };
   if (settings.storage?.frameURL) report("visibilityStorageResult", "待测：将临时打开第二个站点，并使用一次性测试标记。");
   run("visibilityStorageGo", "visibilityStorageResult", !!lab && !!settings.storage?.frameURL, async () => {
     const result = await lab.storage(settings.storage);
     const rows = Object.entries(result.media || {}).map(([key, value]) => [mediaLabels[key] || key, storageLabels[value] || "未确认"]);
-    report("visibilityStorageResult", result.status === "measured" ? "这次测试只代表当前浏览器对此嵌入场景的策略。" : `未确认跨站行为${result.reason ? `：${result.reason}` : ""}`, rows);
+    if (result.access) rows.push(["嵌入页非分区 Cookie 访问 A / B",result.access.map(x=>x === true ? "允许" : x === false ? "受限" : "未测").join(" / ")]);
+    report("visibilityStorageResult", result.status === "measured" ? "只代表本次嵌入场景；默认隔离也可产生相同结果，不能据此确认 CHIPS 支持。" : `未确认跨站行为${result.reason ? `：${result.reason}` : ""}`, rows);
   });
 
   const turn = Array.isArray(settings.turnUrls) ? settings.turnUrls : [];
@@ -204,11 +207,18 @@
     const username = user.value.trim(), credential = pass.value;
     user.value = pass.value = "";
     if (!username || !credential) throw new Error("请填写短期 TURN 凭证");
-    const result = await lab.rtc({ urls: turn, username, credential });
+    const result = await lab.rtc({ urls: turn, username, credential, measureQuality:true });
     const pairs = Object.entries(result.selected || {}).map(([side, pair]) => {
       const candidate = c => [c?.type, c?.protocol, c?.relayProtocol, c?.ip].filter(Boolean).join(" / ") || "未暴露";
       return [`连接 ${side.toUpperCase()} 的选中候选对`, `${candidate(pair?.local)} ↔ ${candidate(pair?.remote)}${Number.isFinite(pair?.rttMs) ? `，RTT ${pair.rttMs} ms` : ""}`, true];
     });
+    if (result.quality) {
+      const q = result.quality;
+      const rtts = [...q.samples].sort((a,b)=>a-b);
+      rows.push(["建立耗时", Math.round(q.connectMs)+" ms"],
+        ["消息往返：最短 / 中位 / 最长", [rtts[0], rtts[Math.floor(rtts.length/2)], rtts.at(-1)].map(v=>v.toFixed(1)).join(" / ")+" ms"],
+        ["发送后缓冲峰值", q.maxBuffered == null ? "未测" : q.maxBuffered+" B（可靠通道不反映底层丢包率）"]);
+    }
     report("visibilityRtcResult", result.status === "connected" ? "数据通道完成往返。这是自有 TURN 中继路径，不代表直连或真实公网 IP。" : `未完成往返${result.reason ? `：${result.reason}` : ""}`, pairs);
   });
 

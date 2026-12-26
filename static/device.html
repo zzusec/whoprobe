@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设备授权自测 · WhoProbe</title>
+  <link rel="stylesheet" href="./assets/visibility.css?v=7.10.0">
+  <script defer src="./assets/device.js?v=7.10.0"></script>
+</head>
+<body class="wp-device">
+  <main id="panelVisibility" class="visibility-section">
+    <h1>设备授权自测</h1>
+    <p>点击一项后，浏览器可能请求授权。摄像头或麦克风会短暂启用，读取配置后立即释放。只在本页展示参数，不预览、不录制、不上传。</p>
+    <p>多屏只比较数量、主屏、内置状态和缩放。系统可保留授权，随时可在站点设置撤回。</p>
+    <section class="visibility-test"><button class="visibility-button" data-kind="video">读取摄像头配置</button><output></output></section>
+    <section class="visibility-test"><button class="visibility-button" data-kind="audio">读取麦克风配置</button><output></output></section>
+    <section class="visibility-test"><button class="visibility-button" data-kind="screens">读取多屏状态</button><output></output></section>
+    <p>关闭此页即可返回检测结果。</p>
+  </main>
+</body>
+</html>

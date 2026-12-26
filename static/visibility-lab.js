@@ -14,7 +14,7 @@
   const SAMPLE_PATH = /^(?:\/who)?\/api\/who\/visibility\/sample$/;
   const TOKEN = /^[0-9a-f]{32}$/;
   const PROTOCOL = 'who-visibility-storage/v1';
-  const MEDIA = ['cookie', 'localStorage', 'indexedDB'];
+  const MEDIA = ['cookie', 'partitionedCookie', 'localStorage', 'indexedDB'];
   const STORAGE_MAX = 25000;
   const CLEANUP_MS = 1250;
   const UNMEASURED = () => Object.fromEntries(MEDIA.map(name => [name, 'inconclusive']));
@@ -236,21 +236,37 @@
       };
       const flushA = relayCandidates(a, b), flushB = relayCandidates(b, a);
       let bChannel;
+      const count = config.measureQuality ? 5 : 1;
+      const samples = [];
+      const started = performance.now();
+      let opened, sent, maxBuffered;
+      const message = () => token + ":" + samples.length;
+      function send() {
+        sent = performance.now();
+        try {
+          aChannel.send(message());
+          if (Number.isFinite(aChannel.bufferedAmount)) maxBuffered = Math.max(maxBuffered || 0, aChannel.bufferedAmount);
+        } catch (_) { abortNegotiation(); }
+      }
       const echoed = new Promise(resolve => {
         on(b, 'datachannel', ({ channel }) => {
           resources.push(channel);
           if (bChannel || channel.label !== 'who-visibility') { channel.close(); return; }
           bChannel = channel;
           on(channel, 'message', ({ data }) => {
-            if (data === token) {
-              try { channel.send(`echo:${token}`); } catch (_) { abortNegotiation(); }
+            if (data === message()) {
+              try { channel.send(`echo:${data}`); } catch (_) { abortNegotiation(); }
             }
           });
         });
-        on(aChannel, 'message', ({ data }) => { if (data === `echo:${token}`) resolve(); });
-        on(aChannel, 'open', () => {
-          try { aChannel.send(token); } catch (_) { abortNegotiation(); }
+        on(aChannel, 'message', ({ data }) => {
+          if (data !== `echo:${message()}` || sent == null) return;
+          samples.push(performance.now() - sent);
+          if (samples.length < count) send();
+          else resolve();
         });
+        on(aChannel, 'close', abortNegotiation);
+        on(aChannel, 'open', () => { opened = performance.now(); send(); });
       });
       const negotiate = (async () => {
         const offer = await a.createOffer();
@@ -272,7 +288,10 @@
         // No candidate addresses are useful if the relay-only invariant is contradicted.
         return { status: 'inconclusive', reason: 'unexpected-candidate' };
       }
-      return { status: 'connected', ...(!aPair || !bPair ? { reason: 'stats-unavailable' } : {}), selected: { a: aPair, b: bPair } };
+      const quality = config.measureQuality ? { quality: {
+        connectMs: opened - started, samples, maxBuffered
+      }} : {};
+      return { status: 'connected', ...quality, ...(!aPair || !bPair ? { reason: 'stats-unavailable' } : {}), selected: { a: aPair, b: bPair } };
     } catch (err) {
       return { status: 'inconclusive', reason: reasonOf(err, 'negotiation-failed') };
     } finally {
@@ -374,7 +393,7 @@
       const media = Object.fromEntries(MEDIA.map(name => [name, mediaStatus(sampleA?.controls?.[name],
         sampleB?.observations?.[name], cleanA?.cleanup?.[name], sampleB?.cleanup?.[name])]));
       return Object.values(media).some(value => value !== 'inconclusive')
-        ? { status: 'measured', media }
+        ? { status: 'measured', media, access: [sampleA.access, sampleB.access] }
         : noResult(sampleB.reason === 'timeout' ? 'timeout' : 'storage-evidence-incomplete');
     } catch (err) {
       return noResult(reasonOf(err, 'storage-unavailable'));
@@ -478,13 +497,21 @@
       return row === undefined ? null : row.slice(prefix.length);
     };
     const cookieWrite = (role, marker, age) => {
-      win.document.cookie = `${cookieName(role)}=${marker}; Path=/; Max-Age=${age}; SameSite=None; Secure`;
+      win.document.cookie = `${cookieName(role)}=${marker}; Path=/; Max-Age=${age}; SameSite=None; Secure${role.endsWith('_chips') ? '; Partitioned' : ''}`;
     };
     return {
       cookie: {
         read: cookieRead,
         write(role, marker, live, expiry) { if (live()) cookieWrite(role, marker, Math.ceil((expiry - Date.now()) / 1000)); },
         remove: (role, marker) => guardedRemove(() => cookieRead(role), () => cookieWrite(role, '', 0), marker)
+      },
+      partitionedCookie: {
+        read: role => cookieRead(role + '_chips'),
+        write(role, marker, live, expiry) {
+          if (live()) cookieWrite(role + '_chips', marker, Math.ceil((expiry - Date.now()) / 1000));
+        },
+        remove: (role, marker) => guardedRemove(() => cookieRead(role + '_chips'),
+          () => cookieWrite(role + '_chips', '', 0), marker)
       },
       localStorage: {
         read: role => win.localStorage.getItem(storageName(role)),
@@ -525,7 +552,7 @@
           payload = { reason: reasonOf(err, 'frame-unavailable') };
           if (sampling) try { await frame.clean(false); } catch (_) { /* Frame expiration also cleans. */ }
         } finally { if (frame) frame.remove(); }
-        opener.postMessage(wireMessage('bridge-result', token, { observations: payload.observations, cleanup: payload.cleanup, reason: payload.reason }), a.origin);
+        opener.postMessage(wireMessage('bridge-result', token, { access: payload.access, observations: payload.observations, cleanup: payload.cleanup, reason: payload.reason }), a.origin);
       };
       win.addEventListener('message', start);
       opener.postMessage(wireMessage('bridge-ready', ready), a.origin);
@@ -596,8 +623,10 @@
         } catch (err) { if (blocked(err)) control = 'blocked'; }
         return { control, observed };
       });
-      if (role === 'a') return { controls: Object.fromEntries(MEDIA.map(name => [name, observations[name].control])) };
-      return { observations, cleanup: await clean(false) };
+      let access;
+      try { access = await bounded(win.document.hasStorageAccess(), 500); } catch (_) { /* optional */ }
+      if (role === 'a') return { access, controls: Object.fromEntries(MEDIA.map(name => [name, observations[name].control])) };
+      return { access, observations, cleanup: await clean(false) };
     })();
     return { role, token, sample, clean };
   }

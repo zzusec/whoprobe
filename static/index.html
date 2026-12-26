@@ -8,7 +8,7 @@
   <meta name="description" content="查看一次访问实际发送的 HTTP 请求、网站观测到的网络和协议，以及浏览器脚本可读取的信号。">
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg?v=7.9.0">
   <link rel="stylesheet" href="./assets/style.css?v=7.9.0">
-  <link rel="stylesheet" href="./assets/visibility.css?v=7.9.0">
+  <link rel="stylesheet" href="./assets/visibility.css?v=7.10.0">
   <script>
     (function () {
       try {
@@ -310,7 +310,7 @@
                 <div class="flex items-center justify-between gap-1.5">
                   <span class="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                     <svg id="fpSigil" viewBox="0 0 64 64" class="size-4 shrink-0 stroke-zinc-700 dark:stroke-zinc-300 fill-none" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"></svg>
-                    <span>追踪锁定</span>
+                    <span>环境摘要</span>
                   </span>
                   <button id="btnForget" type="button" hidden class="text-[10px] font-semibold whitespace-nowrap shrink-0 text-blue-600 hover:underline dark:text-blue-400">清除留痕</button>
                 </div>
@@ -466,6 +466,22 @@
         </div>
 
         <div class="visibility-section">
+          <h3>本次访问的客户端读数</h3>
+          <p>展开查看数据来源和采样条件。以下本地观测不进入分享、后台访问记录或风险评分。重测只重置本轮样本，原导航保留。</p>
+          <p id="clientCoverage" role="status">等待探针返回…</p>
+          <div id="clientInsights"></div>
+        </div>
+        <div class="visibility-section">
+          <h3>手动自测</h3>
+          <div id="clientTests"></div>
+          <div class="visibility-test">
+            <div class="visibility-test-title"><h4>摄像头、麦克风与多屏</h4>
+              <a href="./device-check" target="_blank" rel="noopener noreferrer" class="visibility-button">打开独立授权页 ↗</a>
+            </div>
+            <p>首页禁止访问这些设备。独立页需要另行点击授权；只在该页展示参数，不保存或上传音视频。</p>
+          </div>
+        </div>
+        <div class="visibility-section">
           <h3>用另一条路径对照</h3>
           <p>以下联测仅在点击后运行。端点由站方配置；超时、策略拦截和缺配置都不等于通过或发现异常。</p>
           <div class="visibility-test">
@@ -571,9 +587,9 @@
 
     <!-- Quiet Footer -->
     <footer class="mt-2 pt-4 pb-6 border-t border-zinc-950/[0.06] dark:border-white/[0.07] text-xs text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <span>WhoProbe v7.9.21 · 全栈协议握手、出口信誉与浏览器环境自检</span>
+      <span>WhoProbe v7.10.0 · 全栈协议握手、出口信誉与浏览器环境自检</span>
       <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span>纯内存实时核验 · 不留存访客原始 IP</span>
+        <span>访问记录取决于站点配置</span>
         <span id="footerIpSep" hidden aria-hidden="true">·</span>
         <a id="footerIpLink" hidden href="#" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white transition">IP 类型与信誉查询 →</a>
         <span aria-hidden="true">·</span>
@@ -630,8 +646,10 @@
   <div id="globalTip" role="tooltip" hidden class="fixed z-50 max-w-xs sm:max-w-sm rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-100 shadow-xl pointer-events-none whitespace-pre-line dark:border-white/[0.12] dark:bg-zinc-900"></div>
   <div id="toastBar" hidden class="fixed bottom-5 right-5 z-50 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-xs font-medium text-white shadow-xl dark:bg-zinc-100 dark:text-zinc-950 dark:border-white"></div>
 
-  <script defer src="./assets/visibility-lab.js?v=7.9.21"></script>
-  <script defer src="./assets/visibility.js?v=7.9.21"></script>
-  <script defer src="./assets/app.js?v=7.9.21"></script>
+  <script defer src="./assets/visibility-lab.js?v=7.10.0"></script>
+  <script defer src="./assets/insights.js?v=7.10.0"></script>
+  <script defer src="./assets/experiments.js?v=7.10.0"></script>
+  <script defer src="./assets/visibility.js?v=7.10.0"></script>
+  <script defer src="./assets/app.js?v=7.10.0"></script>
 </body>
 </html>

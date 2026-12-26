@@ -73,6 +73,10 @@ def display_headers(headers, *, exclude=()) -> list[dict]:
         if key in ("origin", "referer"):
             raw = clean_text(raw)
             value = "null" if key == "origin" and raw == "null" else url_origin(raw)
+        elif key == "sec-purpose":
+            purpose = clean_text(raw).replace(" ", "").lower()
+            if purpose in {"prefetch", "prefetch;prerender"}:
+                value = purpose
         elif key == "host":
             origin = url_origin(f"https://{clean_text(raw)}")
             value = origin.removeprefix("https://") if origin else None
@@ -229,6 +233,70 @@ _EDGE_REQUEST_HEADERS = frozenset({
 })
 _PRIVATE_REQUEST_HEADERS = frozenset({"x-who-run-token", "x-who-active-probe"})
 _ROOT = "/api/who/visibility/"
+ACCEPT_CH = ("Sec-CH-UA-Arch, Sec-CH-UA-Bitness, Sec-CH-UA-Full-Version-List, "
+             "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Mobile, "
+             "Sec-CH-UA-Form-Factors, Sec-CH-UA-WoW64")
+TRANSFER_SIZE = 256 * 1024
+
+
+def size_check(handler, start: bool) -> None:
+    """Client hints are negotiated on top-level navigations, not fetch responses."""
+    if (handler._head_only or handler.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+            or handler.headers.get("Sec-Fetch-Dest", "document") != "document"):
+        handler._send_json({"ok": False}, status=403)
+        return
+    names = ("Sec-CH-Viewport-Width", "Sec-CH-DPR", "Viewport-Width", "DPR")
+    hints = ACCEPT_CH
+    if start:
+        hints += ", " + ", ".join(names[:2])
+        contents = ('<meta http-equiv="refresh" content="0;url=./size-result">'
+                    '<p>正在协商尺寸提示… <a href="./size-result">查看结果并恢复默认提示</a></p>')
+    else:
+        rows = []
+        for name in names:
+            value = handler.headers.get(name, "")
+            if not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6})?", value):
+                value = "未收到有效值"
+            rows.append(f"<dt>{name}</dt><dd>{value}</dd>")
+        contents = ('<h1>尺寸提示对照</h1><p id="viewport"></p><dl>' + "".join(rows) +
+                    '</dl><p>仅代表本页导航，已发送默认提示配置。可以关闭此页。</p>'
+                    '<script src="./assets/size.js"></script>')
+    page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>尺寸提示 · WhoProbe</title><link rel="stylesheet" href="./assets/visibility.css">'
+            '<body class="wp-device">' + contents + '</body></html>')
+    handler._send_bytes(page.encode(), "text/html; charset=utf-8", extra_headers={
+        "Accept-CH": hints, "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; frame-ancestors 'none'",
+    })
+
+
+def local_sample(handler) -> None:
+    """Fixed-size, anonymous samples. No cross-site form submissions or redirects."""
+    if (handler.headers.get("X-Who-Sample") != "1"
+            or handler.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+            or handler._head_only):
+        handler._send_json({"ok": False}, status=403)
+        return
+    if handler.command == "GET":
+        import secrets
+        handler._send_bytes(secrets.token_bytes(TRANSFER_SIZE), "application/octet-stream",
+                            cache_control="no-store, no-transform")
+    else:
+        if (handler.headers.get_all("Content-Length") != [str(TRANSFER_SIZE)]
+                or handler.headers.get("Transfer-Encoding")
+                or handler.headers.get("Content-Type") != "application/octet-stream"):
+            handler.close_connection = True
+            handler._send_json({"ok": False}, status=400)
+            return
+        handler.connection.settimeout(5)
+        try:
+            count = len(handler.rfile.read(TRANSFER_SIZE))
+        except OSError:
+            handler.close_connection = True
+            return
+        handler._send_json({"ok": count == TRANSFER_SIZE, "bytes": count})
+
 
 
 class View:
@@ -271,7 +339,9 @@ class View:
         if not path.startswith(_ROOT):
             return False
         operation = path.removeprefix(_ROOT)
-        if operation == "request":
+        if operation == "transfer":
+            local_sample(handler)
+        elif operation == "request":
             handler._send_json(self.receipt(handler, parsed, kind="probe"))
         elif operation == "sample":
             query = dict(parse_qsl(parsed.query, keep_blank_values=True))
@@ -299,6 +369,9 @@ class View:
         return True
 
     def handle_post(self, handler, path: str) -> bool:
+        if path == _ROOT + "transfer":
+            local_sample(handler)
+            return True
         if not path.startswith(_ROOT):
             return False
         operation = path.removeprefix(_ROOT)

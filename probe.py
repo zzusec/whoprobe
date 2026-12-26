@@ -2318,7 +2318,7 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
         status: int = HTTPStatus.OK,
         extra_headers: dict[str, str] | None = None,
     ) -> None:
-        use_gzip = len(body) > 512 and self._accepts_gzip()
+        use_gzip = len(body) > 512 and content_type != "application/octet-stream" and self._accepts_gzip()
         out = gzip.compress(body, compresslevel=5) if use_gzip else body
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -2497,7 +2497,14 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    @staticmethod
+    def _index_html(index_file: Path) -> str:
+        notice = ("已开启访问记录：含 IP、UA 等，按 90 天及访问表 20 万条规则定期清理"
+                  if ADMIN_STORE is not None else "本站应用未开启访问记录 · 代理和第三方服务可能另有日志")
+        return index_file.read_text(encoding="utf-8").replace("访问记录取决于站点配置", notice)
+
     def do_GET(self) -> None:
+        request_start = time.perf_counter()
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         mounted_under_who = path == "/who" or path.startswith("/who/")
@@ -2731,7 +2738,7 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
                         share_id=sid,
                         dedup_sec=10.0,
                     )
-                raw_html = index_file.read_text(encoding="utf-8")
+                raw_html = self._index_html(index_file)
                 body = share_store.inject_html_for_route(
                     raw_html,
                     base_href=base_href,
@@ -3026,27 +3033,46 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if path in ("/size-check", "/size-result"):
+            visibility.size_check(self, path == "/size-check")
+            return
+
+        if path == "/device-check":
+            self._send_bytes((STATIC_DIR / "device.html").read_bytes(), "text/html; charset=utf-8",
+                             extra_headers={
+                                 "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                                 "Permissions-Policy": "camera=(self), microphone=(self), window-management=(self), geolocation=(), display-capture=()",
+                                 "Referrer-Policy": "no-referrer",
+                                 "Cross-Origin-Opener-Policy": "same-origin",
+                             })
+            return
+
         # 4) 页面入口与静态资源
         if path in ("/", "/zh-cn", "/zh-cn/", "/index.html"):
             index_file = STATIC_DIR / "index.html"
             if index_file.is_file():
-                # 请求首页时附加 Accept-CH 让 Chromium 浏览器主动发送高熵 Client Hints
-                accept_ch = (
-                    "Sec-CH-UA-Arch, Sec-CH-UA-Bitness, Sec-CH-UA-Full-Version-List, "
-                    "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Mobile, "
-                    "Sec-CH-UA-Form-Factors, Sec-CH-UA-WoW64"
-                )
                 body = share_store.inject_html_for_route(
-                    index_file.read_text(encoding="utf-8"),
+                    self._index_html(index_file),
                     base_href=base_href,
                     origin_prefix=origin_prefix,
                 )
-                body = visibility.inject_receipt(body, VISIBILITY_VIEW.receipt(self, parsed, kind="navigation"))
+                receipt = VISIBILITY_VIEW.receipt(self, parsed, kind="navigation")
+                services = [name for name, key in (("AbuseIPDB", "ABUSEIPDB_KEY"), ("GreyNoise", "GREYNOISE_KEY"),
+                                                   ("CrowdSec", "CROWDSEC_KEY")) if os.environ.get("WHOPROBE_" + key, "").strip()]
+                if geo_verify.globalping_enabled():
+                    services.append("Globalping")
+                if all(os.environ.get("WHOPROBE_IPDATA_" + k, "").strip() for k in ("URL", "KEY")):
+                    services.append("ipdata.co")
+                receipt["settings"]["optionalServices"] = services
+                body = visibility.inject_receipt(body, receipt)
+                elapsed = (time.perf_counter() - request_start) * 1000
+                encoding = "gzip" if self._accepts_gzip() else "identity"
                 self._send_bytes(
                     body,
                     "text/html; charset=utf-8",
                     cache_control="no-store, no-cache, must-revalidate",
-                    extra_headers={"Accept-CH": accept_ch, "Pragma": "no-cache"},
+                    extra_headers={"Accept-CH": visibility.ACCEPT_CH, "Pragma": "no-cache",
+                                   "Server-Timing": f"wp_prepare;dur={elapsed:.2f}, wp_{encoding}, wp_no_store"},
                 )
                 return
 

@@ -1,4 +1,4 @@
-/* WhoProbe v7.9.1 — website visibility, transport evidence and egress diagnostics */
+/* WhoProbe v7.10.0 — website visibility, transport evidence and egress diagnostics */
 (function () {
   "use strict";
 
@@ -58,6 +58,7 @@
   (function armInputRecorder() {
     const opt = { capture: true, passive: true };
     const rec = e => {
+      if (e.target?.closest?.("input, textarea, [contenteditable], #clientTests")) return;
       if (e.isTrusted === false) INPUT_LOG.untrusted++;
       // brotector：CDP Input.dispatchMouseEvent 生成的事件 screenX/Y 恰等于 pageX/Y（窗口偏移为 0）；全屏与键盘触发（坐标全 0）豁免
       if ((e.type === "mousemove" || e.type === "mousedown") && (e.screenX || e.screenY)) {
@@ -196,9 +197,9 @@
     ["exit", "多路由分流与双栈矩阵", "并发探测国内外、AI 平台与 IPv4/IPv6 双栈出口，抓捕规则分流漏底"],
     ["hdr", "HTTP 原始请求头与高熵提示", "浏览器建立连接时发往服务端的原始 HTTP 头与 Client Hints"],
     ["loc", "语言、时区与输入法区域", "跨层比对语言列表、IANA 时区、ICU 字典排序规则、键盘键位与内置离线语音"],
-    ["dev", "硬件规格、图形栈与光栅化", "物理屏幕反算、WASM 虚拟化抖动、原生控件几何、跨系统字体光栅化与内核真实版本"],
+    ["dev", "硬件规格、图形栈与光栅化", "渲染像素估算、WASM 虚拟化抖动、原生控件几何、跨系统字体光栅化与内核真实版本"],
     ["brw", "浏览器偏好、扩展与反篡改", "广告拦截实测、36 款 Chrome 扩展资源扫描、Worker/iframe 与 52 项原型谎言检测"],
-    ["fp", "跨站指纹与无痕留痕追踪", "综合指纹、跨浏览器物理硬件码、无状态 ETag 缓存追踪与亚像素渲染哈希"]
+    ["fp", "跨站指纹与无痕留痕追踪", "综合指纹、环境特征摘要、无状态 ETag 缓存追踪与亚像素渲染哈希"]
   ];
 
   // [id, group, title, maskSensitive, whyDesc] — Exactly 200 probes
@@ -259,7 +260,7 @@
     ["rep_spamhaus", "rep", "Spamhaus DROP 网段与 ASN", false, "核对 Spamhaus DROP 与 ASN-DROP 名单，收录被劫持或由犯罪团伙控制的网段和自治系统。"],
     ["rep_fcrdns", "rep", "反向域名双向核验 (FCrDNS)", true, "PTR 域名再正向解析，确认能回到同一 IP。PTR 可随意填写，只有双向一致才可信。"],
     ["rep_keyed", "rep", "AbuseIPDB · GreyNoise · CrowdSec", false, "需要各自密钥的滥用与扫描情报，未配置则不查询。"],
-    ["rep_devices", "rep", "同一出口设备多样性", false, "近 7 天本站从该 IP 见过的系统与浏览器组合数。共享代理通常较多，公司、学校和运营商 CGNAT 也会较多。"],
+    ["rep_devices", "rep", "同一出口环境组合数", false, "近 7 天本站从该 IP 见过的系统与浏览器组合数。共享代理通常较多，公司、学校和运营商 CGNAT 也会较多。"],
 
     // Group 3: exit (11)
     ["ex_self", "exit", "本站直连出口（当前节点）", true, "访问当前部署服务器时看到的公网出口 IP 与归属。"],
@@ -283,7 +284,7 @@
     ["h_enc", "hdr", "Accept-Encoding 压缩支持", false, "客户端支持的响应压缩算法（如 zstd、br、gzip），可辅助识别内核版本与中间层代理修改。"],
     ["h_sec", "hdr", "Sec-Fetch 上下文安全头", false, "现代浏览器自动附加的 Sec-Fetch-Site / Mode / Dest 元数据头。"],
     ["h_dnt", "hdr", "HTTP DNT 与 Sec-GPC 头", false, "网络请求头中携带的请勿追踪 (DNT) 与全球隐私控制 (Sec-GPC) 信号。"],
-    ["h_ref", "hdr", "页面来源 Referer", false, "跳转到当前页面时的来源网页地址与导航入口类型。"],
+    ["h_ref", "hdr", "脚本来源站点", true, "跳转到当前页面时的来源网页地址与导航入口类型。"],
     ["proxyhdr", "hdr", "代理转发头与 HTTPS 中间人注入", false, "TLS 已在本站终止，浏览器原生绝不会发送 Via / Forwarded / 预置 X-Forwarded-For 跳数 / CF-Worker 等头；一旦出现，说明请求经过了 HTTPS 解密代理、企业网关、杀软 Web 防护或 Cloudflare Worker 反代。"],
     ["h_lfmt", "hdr", "Accept-Language q 权重格式核验", false, "校验 HTTP 语言头 q 权重是否严格递减、格式合法，且不含 JS navigator.languages 之外的语种——ModHeader 类插件或中间层改写语言头时常在此露馅。"],
     ["chgrease", "hdr", "Sec-CH-UA GREASE 品牌算法校验", false, "Chromium 以主版本号为种子生成 \"Not?A?Brand\" 伪品牌与版本（8 / 99 / 24）；改 UA 工具与指纹浏览器常沿用旧格式或乱填，本探针按算法复算并比对 HTTP 头与 JS userAgentData。"],
@@ -310,13 +311,13 @@
     ["os", "dev", "真实操作系统与版本", false, "结合高熵 Client Hints 与 Windows 系统专属字体反证（识别伪造 Win11 的旧系统）还原真实 OS 版本。"],
     ["browser", "dev", "浏览器品牌与版本新旧度", false, "解析真实浏览器品牌、主版本号，并推算距离当前最新正式版落后几个版本周期。"],
     ["arch", "dev", "CPU 指令集架构与位数", false, "处理器底层架构（arm / x86）与 64/32 位运行环境。"],
-    ["cpu", "dev", "CPU 逻辑核心线程数", false, "navigator.hardwareConcurrency 暴露的处理器逻辑线程数量。"],
+    ["cpu", "dev", "可见逻辑并发数", false, "navigator.hardwareConcurrency 暴露的处理器逻辑线程数量。"],
     ["cpubench", "dev", "WASM SIMD 指令集与虚拟化抢占抖动", false, "校验真实 WebAssembly 128-bit SIMD 字节码支持度，并采样 60 组微时间片算力延迟比 (p99/p50)，捕捉云服务器/虚拟机 Hypervisor CPU Steal 毛刺。"],
     ["jitwarm", "dev", "JS 引擎 JIT 编译预热加速曲线", false, "对比同一纯算术热函数冷态（解释器）与 15,000 次迭代后（Maglev / TurboFan / FTL 机器码）的单轮执行加速倍数，识别 iOS 锁定模式、容器禁用 JIT (W^X) 或跨架构 QEMU 转译。"],
-    ["mem", "dev", "物理内存档位 (deviceMemory)", false, "Chromium 浏览器按分档上报的本机物理内存容量下限（最大封顶报 8 GB）。"],
+    ["mem", "dev", "内存估算档位 (deviceMemory)", false, "内存可能被取整或封顶，不能据此确定容量下限。"],
     ["heap", "dev", "V8 单页 JS 堆内存上限", false, "performance.memory.jsHeapSizeLimit 暴露的单标签页最大可用内存（64 位桌面通常约 4.0 GB）。"],
-    ["screen", "dev", "屏幕真实物理像素分辨率", false, "结合 CSS 像素与 devicePixelRatio 反算显示器面板原生物理像素（如 Mac Retina 2940×1912）。"],
-    ["hz", "dev", "显示器物理刷新率 (Hz)", false, "通过连续 40 帧 requestAnimationFrame 时间间隔中位数实测屏幕真实刷新率（60 / 120 / 144 / 240 Hz）。"],
+    ["screen", "dev", "屏幕渲染像素估值", false, "结合 CSS 像素与 devicePixelRatio 估算渲染像素，受系统和网页缩放影响。"],
+    ["hz", "dev", "前台渲染帧率 (Hz)", false, "页面回调频率受后台限速、省电及当前负载影响，不代表面板上限。"],
     ["screens", "dev", "多显示器扩展状态与窗口坐标", false, "screen.isExtended 检测是否连接了多块屏幕，并记录当前窗口在桌面坐标系中的位置。"],
     ["gamut", "dev", "屏幕色域与 HDR 动态范围", false, "CSS 媒体查询探测显示器色彩空间（Display P3 / Rec.2020 / sRGB）与高动态范围 (HDR) 能力。"],
     ["touch", "dev", "触控点数与输入指针类型", false, "最大同时触控点数与主输入设备精度（精细鼠标触控板 vs 粗粒度手指触屏）。"],
@@ -331,16 +332,16 @@
     ["gpulim", "dev", "WebGPU 硬件 Limits 特征哈希", false, "汇总 GPUAdapter 全部硬件缓冲区/计算管线上限参数与支持特性列表生成的驱动级指纹。"],
     ["audiohw", "dev", "声卡原生采样率与声道数", false, "创建静音 AudioContext 读取声卡硬件默认采样率（如 48 kHz / 44.1 kHz）与最大输出声道。"],
     ["battery", "dev", "电池状态与供电模式", false, "读取电量百分比与充放电状态；满电且充电时间为 0 通常代表外接交流电的台式机或迷你主机。"],
-    ["conn", "dev", "浏览器网络链路估算", false, "navigator.connection 上报的有效网络制式、估算 RTT、下行带宽与省流量开关。"],
-    ["media", "dev", "免授权音视频外设枚举", false, "无需申请摄像头/麦克风权限即可统计本机连接的摄像头、麦克风与音频输出设备数量。"],
+    ["conn", "dev", "浏览器网络链路估算", false, "navigator.connection 的估计性能档位（非实际移动网络制式）、估算 RTT、下行带宽与省流量开关。"],
+    ["media", "dev", "本页可见的音视频设备", false, "未授权或策略受限时可显示占位项；不代表实际设备数量。"],
     ["codecs", "dev", "MediaSource 视频编码支持", false, "探测浏览器原生支持的视频编码标准（H.264、VP9、AV1、HEVC/H.265、Dolby Vision、E-AC-3）。"],
-    ["hwdec", "dev", "显卡高能效硬件解码格式", false, "通过 mediaCapabilities.decodingInfo 检测哪些高清视频格式由显卡硬件芯片直接硬解。"],
+    ["hwdec", "dev", "视频解码能力与能效预测", false, "浏览器对指定 1080p60 配置的支持、流畅度与节能预测，不能证明专用硬件。"],
     ["rtccodecs", "dev", "WebRTC 实时音视频编解码器", false, "RTCRtpSender.getCapabilities 暴露的实时通信音视频编码器列表与档位参数。"],
     ["recmime", "dev", "MediaRecorder 录制封装支持", false, "测试浏览器支持录制的 12 种常见音视频容器与编码组合。"],
     ["drm", "dev", "DRM 数字版权管理模块", false, "静默探测 Widevine、FairPlay、PlayReady 与 ClearKey 硬件/软件解密模块支持度。"],
-    ["bio", "dev", "平台硬件生物识别认证器", false, "PublicKeyCredential 检测本机是否配备 Touch ID、Face ID 或 Windows Hello 等平台通行密钥硬件。"],
+    ["bio", "dev", "平台验证器可用性", false, "平台验证器也可能使用 PIN，不能确认存在生物识别硬件。"],
     ["bt", "dev", "蓝牙硬件适配器可用性", false, "navigator.bluetooth.getAvailability 无弹窗检测设备是否存在可用蓝牙模块。"],
-    ["storage", "dev", "浏览器磁盘存储配额上限", false, "navigator.storage.estimate 暴露的站点可用磁盘上限，可用于反推磁盘总容量并识别部分无痕模式限制。"],
+    ["storage", "dev", "站点存储配额", false, "浏览器为本站估算的配额，不代表磁盘容量或剩余空间。"],
     ["engine", "dev", "底层 JavaScript 引擎鉴别", false, "利用空对象属性访问抛出的原生异常措辞差异，不可伪造地区分 V8、SpiderMonkey 与 JavaScriptCore。"],
     ["engver", "dev", "JS 语法特性反推真实内核版本", false, "逐一测试 Chromium 97–136+ 各版本引入的原生 JS API，直接拆穿指纹浏览器虚报高版本 UA 的行为。"],
     ["stackfmt", "dev", "Error 调用栈语法与引擎互证", false, "解析原生 Error.prototype.stack 行缩进语法（V8 的 '    at ' vs SpiderMonkey/JSC 的 '@'）及结构化堆栈接口，反证跨浏览器内核的 UA 伪装。"],
@@ -394,8 +395,8 @@
     ["localport", "brw", "本机代理与指纹浏览器端口自检（手动）", false, "仅在手动点击时探测 127.0.0.1 上的 Clash/Mihomo (7890/7891/9090)、v2rayN (10808)、AdsPower (50325)、比特浏览器 (54345)、Multilogin (35000) 与 Chrome 调试口 (9222)，绝不自动弹窗打扰正常访客。"],
 
     // Group 8: fp (23)
-    ["fpid", "fp", "跨站综合浏览器指纹 ID", false, "汇总 Canvas、WebGL、音频、字体、屏幕、时区与硬件参数生成的与 IP 无关的跨站追踪 ID。"],
-    ["hwid", "fp", "跨浏览器物理硬件编号", false, "仅选取由电脑硬件与操作系统决定的特征（物理屏幕、核数、显卡、时区、字库）计算，换浏览器访问仍高度一致。"],
+    ["fpid", "fp", "本次浏览器特征摘要", false, "汇总 Canvas、WebGL、音频、字体、屏幕、时区与硬件参数生成的与 IP 无关的特征摘要，可能重复或变化。"],
+    ["hwid", "fp", "本次环境特征摘要", false, "依据本轮屏幕、并发数、显卡、时区和字体计算；可能重复或改变，不是序列号。"],
     ["etag", "fp", "HTTP ETag 缓存追踪编号", false, "零服务端数据库存储：利用浏览器 If-None-Match 缓存协商机制，即使清空 Cookie 与本地存储仍能认出回访者。"],
     ["traces", "fp", "4 大浏览器存储留痕测试", false, "在 LocalStorage、IndexedDB、Cache Storage 与 window.name 写入本地随机标记，检验清理不彻底时的身份复活。"],
     ["canvas", "fp", "Canvas 2D 绘图指纹哈希", false, "绘制渐变、混排中英文 Emoji 与抗锯齿圆弧，提取底层图形光栅化差异哈希。"],
@@ -436,7 +437,7 @@
     ["lease", "伪家宽自报冲突、IP 租赁段与广播属性", ["disguise", "privacy"]],
     ["reputation", "欺诈风险、黑名单与同 /24 脏邻居连坐", ["disguise", "privacy"]],
     ["subpixel", "字体光栅化、原生控件与滚动条跨系统核验", ["disguise", "privacy"]],
-    ["hwvirt", "虚拟化抢占抖动与显卡硬解芯片核验", ["disguise", "privacy"]],
+    ["hwvirt", "调度抖动与软件渲染核验", ["disguise", "privacy"]],
     ["tamper", "浏览器环境篡改与谎言检测", ["disguise", "privacy"]],
     ["fpb", "浏览器平台与跨线程一致性", ["disguise", "privacy"]],
     ["ua", "UA、Client Hints 与显卡系统一致性", ["disguise", "privacy"]],
@@ -1379,13 +1380,32 @@
     }
     const sSub = $("#scoreSub");
     if (sSub && !R.finished) {
-      sSub.textContent = `已采集 ${cnt} / ${total} 项 · 全部确认后加载最终评分…`;
+      sSub.textContent = `已处理 ${cnt} / ${total} 项 · 全部确认后加载最终评分…`;
     }
+  }
+
+  const insights = window.WhoInsights;
+  const sources = {
+    "用户授权": ["geoloc", "sensors"],
+    "手动联测": ["trackers", "localport", "portscan", "reality443", "popupblk"],
+    "后台访问记录": ["rep_devices"],
+    "浏览器脚本": ["h_ref", "lan", "rtcsdp", "ufrag"],
+    "外部联测": ["dns", "ecs", "webrtc", "udprtt", "adblock"],
+    "本站请求": ["ex_self", "ip", "ptr", "wsping", "exdrift", "etag"],
+    "第三方推断": ["geo", "coords", "isp", "nettype", "tzip"],
+    "本地计算": ["hwid", "fpid", "chgrease", "h_lfmt", "clock", "v6mac", "tcprtt", "muxjitter"]
+  };
+  function probeSource(id) {
+    const group = SNIFFER_MAP[id]?.group;
+    return Object.keys(sources).find(k => sources[k].includes(id))
+      || ({ rep: "第三方推断", net: "本站请求", hdr: "本站请求", exit: "外部联测", fp: "本地计算" })[group] || "浏览器脚本";
   }
 
   function setProbe(id, value, opts = {}) {
     const el = ROW_EL[id];
     completedSet.add(id);
+    (R.status ||= {})[id] = opts.html ? "待手动" : opts.na ? "未测" : "已返回";
+    if (R.finished) insights?.coverage(R.status, SNIFFERS.length);
     R.values = R.values || {};
     R.values[id] = opts.rawText != null ? opts.rawText : (opts.html ? el?.textContent || "" : String(value ?? ""));
     if (el) {
@@ -1400,7 +1420,7 @@
             : opts.na ? "text-zinc-500 dark:text-zinc-400"
             : "text-zinc-900 dark:text-zinc-100");
       }
-      const baseDesc = SNIFFER_MAP[id]?.desc || "";
+      const baseDesc = `来源：${probeSource(id)} · ${R.status[id]}\n${SNIFFER_MAP[id]?.desc || ""}`;
       el.dataset.why = opts.why ? `${baseDesc}\n\n${opts.why}` : baseDesc;
     }
     updateProgress();
@@ -1606,22 +1626,19 @@
   }
 
   async function probeServer() {
-    const t0 = Date.now();
     const headers = wireRunHeaders();
-    let data = null;
-    try {
-      data = await getJSON(`./api/who/me?t=${t0}`, 11000, "omit", headers);
-      if (!data) {
-        data = await getJSON(`./api/who/me?t=${Date.now()}&r=retry`, 7500, "omit", headers);
-      }
-      // If socket was freshly established and BPF sniffer buffer is 50ms behind, retry once cleanly
-      if (data && (!data.packet || !data.packet.tcp)) {
-        await new Promise(r => setTimeout(r, 160));
-        const retry = await getJSON(`./api/who/me?t=${Date.now()}&r=1`, 5500, "omit", headers).catch(() => null);
-        if (retry && retry.packet && retry.packet.tcp) data = retry;
-      }
-    } catch (e) {}
-    const t1 = Date.now();
+    const sample = async (suffix, timeout) => {
+      const start = Date.now();
+      const data = await getJSON(`./api/who/me?t=${start}${suffix}`, timeout, "omit", headers).catch(() => null);
+      return data ? { data, start, end: Date.now() } : null;
+    };
+    let selected = await sample("", 11000) || await sample("&r=retry", 7500);
+    if (selected && !selected.data.packet?.tcp) {
+      await new Promise(r => setTimeout(r, 160));
+      const retry = await sample("&r=1", 5500);
+      if (retry?.data.packet?.tcp) selected = retry;
+    }
+    const { data, start: t0, end: t1 } = selected || {};
 
     if (!data) {
       R.srvFailed = true;
@@ -1643,16 +1660,13 @@
     const tcp = pkt.tcp || null;
     const tls = pkt.tlsClientHello || pkt.tls || null;
     const hdr = data.headers || {};
+    insights?.headers(hdr, R.hi);
 
     // Clock skew
     const srvEpoch = data.serverTimeMs || data.serverEpochMs;
-    if (srvEpoch) {
-      const skewMs = Math.round(srvEpoch - (t0 + t1) / 2);
-      R.clockSkewMs = skewMs;
-      const absSec = (Math.abs(skewMs) / 1000).toFixed(2);
-      setProbe("clock", Math.abs(skewMs) < 1500 ? `同步良好 (误差 ${skewMs >= 0 ? "+" : ""}${skewMs} ms)` : `偏差 ${absSec} 秒`, {
-        tone: Math.abs(skewMs) > 30000 ? "warn" : "ok"
-      });
+    if (Number.isFinite(srvEpoch) && t1 >= t0) {
+      R.clockSkewMs = Math.round(srvEpoch - (t0 + t1) / 2);
+      setProbe("clock", `服务端减本机：${Math.floor(srvEpoch - t1)} 至 ${Math.ceil(srvEpoch - t0)} ms（同一次请求）`);
     } else setNA("clock");
 
     // IP & Geo
@@ -2256,7 +2270,7 @@
     const dv = data.devices;
     if (!dv) setNA("rep_devices", "未启用访问记录");
     else if (!dv.kinds) setNA("rep_devices", "近 7 天无记录");
-    else setProbe("rep_devices", `${tag}近 ${dv.days} 天 ${dv.kinds} 种设备`, { tone: dv.kinds >= 5 ? "warn" : dv.kinds >= 3 ? "neutral" : "ok" });
+    else setProbe("rep_devices", `${tag}近 ${dv.days} 天 ${dv.kinds} 种系统与浏览器组合（非设备数）`);
   }
 
   async function probeIntel() {
@@ -2369,6 +2383,7 @@
   // 2. Physical TCP Handshake RTT vs Browser Warm HTTP RTT + Micro-Burst Mux/Jitter Coalescing (2 items: tcprtt, muxjitter)
   async function probeLatency() {
     const samples = [];
+    const latency = insights?.latency("HTTP");
     if (R.preHttpRtt != null) samples.push(R.preHttpRtt);
     for (let i = 0; i < 5; i++) {
       const u = new URL(`./api/who/ping?seq=s${i}&t=${Date.now()}`, location.href).href;
@@ -2381,6 +2396,7 @@
           return true;
         }, () => false);
       const wall = performance.now() - t0;
+      latency?.(ok ? wall : null);
       if (!ok) continue;
       await new Promise(r => setTimeout(r, 5));
       const entries = performance.getEntriesByName(u);
@@ -3177,7 +3193,7 @@
     R.physScreen = `${pw}×${ph}`;
     R.cssScreen = `${screen.width}×${screen.height}`;
     R.dpr = dpr;
-    setProbe("screen", `物理 ${pw}×${ph} (CSS ${screen.width}×${screen.height} @ ${+dpr.toFixed(2)}x · ${screen.colorDepth}-bit)`);
+    setProbe("screen", `估算 ${pw}×${ph} (CSS ${screen.width}×${screen.height} @ ${+dpr.toFixed(2)}x · ${screen.colorDepth}-bit)`);
 
     const isExt = screen.isExtended;
     R.multiScreen = !!isExt;
@@ -3191,8 +3207,8 @@
     const ptr = mq("(pointer: coarse)") ? "手指粗粒度触控" : mq("(pointer: fine)") ? "鼠标/触控板精细指针" : "无指针";
     setProbe("touch", `最大触控点 ${tp} · ${ptr}`);
 
-    setProbe("cpu", navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency} 逻辑核心` : "未暴露");
-    setProbe("mem", navigator.deviceMemory ? `≥ ${navigator.deviceMemory} GB (浏览器封顶报 8GB)` : "未暴露 (Safari/Firefox 隐藏)", { na: !navigator.deviceMemory });
+    setProbe("cpu", navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency} 个可见逻辑线程` : "未暴露");
+    setProbe("mem", navigator.deviceMemory ? `约 ${navigator.deviceMemory} GiB（估算档位）` : "未暴露 (Safari/Firefox 隐藏)", { na: !navigator.deviceMemory });
 
     const heapLim = performance.memory?.jsHeapSizeLimit;
     setProbe("heap", heapLim ? `${(heapLim / 1073741824).toFixed(2)} GB V8 堆上限` : "非 Chromium 内核不暴露", { na: !heapLim });
@@ -3204,13 +3220,13 @@
 
     // Hardware sensitive APIs surface
     const API_LIST = [
-      ["WebUSB", "usb"], ["WebHID", "hid"], ["WebSerial", "serial"], ["WebNFC", "nfc"], ["WebMIDI", "requestMIDIAccess"],
+      ["WebUSB", "usb"], ["WebHID", "hid"], ["WebSerial", "serial"], ["WebNFC", "NDEFReader", true], ["WebMIDI", "requestMIDIAccess"],
       ["Bluetooth", "bluetooth"], ["WebGPU", "gpu"], ["WebXR", "xr"], ["WakeLock", "wakeLock"],
-      ["LocalFonts", "queryLocalFonts"], ["EyeDropper", "EyeDropper", true], ["FileSystem", "showOpenFilePicker", true]
+      ["LocalFonts", "queryLocalFonts", true], ["EyeDropper", "EyeDropper", true], ["FileSystem", "showOpenFilePicker", true]
     ];
     const supApis = API_LIST.filter(([, k, onWin]) => k in (onWin ? window : navigator)).map(([n]) => n);
     setProbe("apis", `暴露 ${supApis.length}/${API_LIST.length} 项 (${supApis.slice(0, 6).join(" · ")}${supApis.length > 6 ? "…" : ""})`, {
-      why: `全部可用接口: ${supApis.join(", ")}`
+      why: `检测到接口入口（未验证权限与设备）: ${supApis.join(", ")}`
     });
 
     // Emoji font generation probe
@@ -3259,9 +3275,10 @@
   async function probeHighEntropyHints() {
     let hi = {};
     if (navigator.userAgentData?.getHighEntropyValues) {
-      hi = await within(navigator.userAgentData.getHighEntropyValues(["architecture", "bitness", "model", "platform", "platformVersion", "fullVersionList", "wow64"]), 1500, {}) || {};
+      hi = await within(navigator.userAgentData.getHighEntropyValues(["architecture", "bitness", "model", "platform", "platformVersion", "fullVersionList", "wow64", "formFactors"]), 1500, {}) || {};
     }
     R.hi = hi;
+    insights?.headers(R.srv?.headers, hi);
     const ua = navigator.userAgent || "";
     const dev = detectDevice(ua, hi, navigator.maxTouchPoints || 0);
 
@@ -3324,27 +3341,29 @@
   }
 
   async function probeRefreshRate() {
+    let hidden = document.hidden;
+    const onVisibility = () => { hidden ||= document.hidden; };
+    document.addEventListener("visibilitychange", onVisibility);
+    const start = performance.now();
     const deltas = await within(new Promise(resolve => {
       const arr = [];
       let prev = 0;
       function step(ts) {
         if (prev > 0) arr.push(ts - prev);
         prev = ts;
-        if (arr.length < 36) requestAnimationFrame(step);
+        if (arr.length < 36 && performance.now() - start < 1600) requestAnimationFrame(step);
         else resolve(arr);
       }
       requestAnimationFrame(step);
     }), 1600, []);
-    if (deltas.length < 8) {
-      R.hz = 60;
-      return setNA("hz", "后台标签页帧率受限");
-    }
-    const sorted = deltas.slice(3).sort((a, b) => a - b);
-    const med = sorted[Math.floor(sorted.length / 2)] || 16.67;
-    const rawHz = 1000 / med;
-    const std = [30, 60, 75, 90, 120, 144, 165, 240, 360].reduce((best, h) => Math.abs(h - rawHz) < Math.abs(best - rawHz) ? h : best, 60);
-    R.hz = std;
-    setProbe("hz", `${std} Hz (帧间隔中位数 ${med.toFixed(2)} ms)`);
+    document.removeEventListener("visibilitychange", onVisibility);
+    R.hz = null;
+    if (hidden || deltas.length < 8) return setNA("hz", hidden ? "后台采样无效" : "帧率样本不足");
+    const sorted = deltas.slice(3).filter(x => x > 0).sort((a, b) => a - b);
+    if (sorted.length < 5) return setNA("hz", "有效帧间隔不足");
+    const med = sorted[Math.floor(sorted.length / 2)];
+    R.hz = Math.round(1000 / med);
+    setProbe("hz", `${R.hz} Hz · ${sorted.length} 帧间隔 · 中位 ${med.toFixed(2)} ms · P90 ${sorted[Math.floor(sorted.length * .9)].toFixed(2)} ms`);
   }
 
   // 9. Graphics: WebGL Dual-Context, Shader Readback, WebGPU Dual-Adapter & Limits (6 items: gpu, glx, webgpu, gpulim, webgl, glimg)
@@ -3381,6 +3400,7 @@
       };
       [wgpuLo, wgpuHi] = await Promise.all([getAdp("low-power"), getAdp("high-performance")]);
       const mainAdp = (wgpuHi || wgpuLo)?.adp;
+      insights?.watchGPU(mainAdp);
       if (mainAdp) {
         const lims = [];
         for (const k in mainAdp.limits) lims.push(`${k}=${mainAdp.limits[k]}`);
@@ -3401,7 +3421,7 @@
       R.gpuDiscrete = dgpu;
       R.gpuSoft = soft;
 
-      setProbe("gpu", dgpu ? `双显卡：${dgpu} (独显) + ${clean} (核显)` : soft ? `虚拟机/软件渲染 (${gDef.renderer})` : clean, {
+      setProbe("gpu", dgpu ? `双显卡：${dgpu} (独显) + ${clean} (核显)` : soft ? `软件渲染 (${gDef.renderer})` : clean, {
         tone: soft ? "bad" : "neutral",
         why: `原始渲染器: ${gDef.renderer}\nVendor: ${gDef.vendor}`
       });
@@ -3518,6 +3538,13 @@
   }
 
   // 11. Async Hardware: Battery, Media Devices, HW Video Decode, DRM, Biometrics, Bluetooth, Storage (7 items)
+  function policyBlocked(name) {
+    try {
+      const p = document.permissionsPolicy || document.featurePolicy;
+      return p?.features?.().includes(name) && !p.allowsFeature(name);
+    } catch (_) { return false; }
+  }
+
   async function probeAsyncHardware() {
     // Battery
     const pBat = (async () => {
@@ -3532,12 +3559,14 @@
 
     // Media devices count
     const pMedia = (async () => {
-      if (!navigator.mediaDevices?.enumerateDevices) return setNA("media");
-      const list = await within(navigator.mediaDevices.enumerateDevices(), 1500, []);
+      const blocked = ["camera", "microphone"].filter(policyBlocked);
+      if (!navigator.mediaDevices?.enumerateDevices) return setNA("media", blocked.length ? "文档策略限制" : "当前接口不可用");
+      const list = await within(Promise.resolve().then(() => navigator.mediaDevices.enumerateDevices()).catch(() => null), 1500, "timeout");
+      if (!Array.isArray(list)) return setNA("media", blocked.length ? "文档策略受限" : list === "timeout" ? "设备枚举超时" : "设备枚举失败");
       const cam = list.filter(d => d.kind === "videoinput").length;
       const mic = list.filter(d => d.kind === "audioinput").length;
       const spk = list.filter(d => d.kind === "audiooutput").length;
-      setProbe("media", `摄像头 ${cam} · 麦克风 ${mic} · 扬声器/耳机 ${spk}`);
+      setProbe("media", `${blocked.length ? "文档策略受限 · " : ""}本页可见：摄像头 ${cam} · 麦克风 ${mic} · 音频输出 ${spk}（可能含占位）`);
     })();
 
     // Hardware efficient video decode
@@ -3549,20 +3578,24 @@
         ["VP9", 'video/webm; codecs="vp09.00.41.08"'],
         ["AV1", 'video/mp4; codecs="av01.0.08M.08"']
       ];
-      const res = await Promise.all(types.map(([n, contentType]) =>
-        within(navigator.mediaCapabilities.decodingInfo({
-          type: "file",
-          video: { contentType, width: 1920, height: 1080, bitrate: 8000000, framerate: 60 }
-        }).then(r => r?.powerEfficient ? n : null, () => null), 1500, null)
-      ));
-      const hw = res.filter(Boolean);
-      R.hwCodecs = hw;
-      setProbe("hwdec", hw.length ? `芯片硬解: ${hw.join(" · ")}` : "纯软件解码或未暴露硬解状态");
+      const entries = await Promise.all(types.map(async ([name, contentType]) => {
+        const result = await within(Promise.resolve().then(() => navigator.mediaCapabilities.decodingInfo({
+          type: "file", video: { contentType, width: 1920, height: 1080, bitrate: 8000000, framerate: 60 }
+        })).catch(() => null), 1500, "timeout");
+        const valid = typeof result?.supported === "boolean";
+        const label = v => typeof v === "boolean" ? (v ? "是" : "否") : "未知";
+        const text = valid ? (result.supported ? `支持，流畅 ${label(result.smooth)}，节能 ${label(result.powerEfficient)}` : "不支持")
+          : result === "timeout" ? "超时" : "未测出";
+        return { valid, text: name + "：" + text };
+      }));
+      const n = entries.filter(x => x.valid).length;
+      setProbe("hwdec", `有效 ${n}/${types.length} · ${entries.map(x => x.text).join("；")}`, { na: !n });
     })();
 
     // DRM (skip Firefox & Android/Linux/touch protected-media-identifier permission prompts unconditionally)
     const isAndroidOrHarmony = /Android|HarmonyOS|OpenHarmony/i.test(navigator.userAgent);
     const pDrm = (async () => {
+      if (policyBlocked("encrypted-media")) return setNA("drm", "文档策略限制");
       if (!navigator.requestMediaKeySystemAccess || /Firefox\//.test(navigator.userAgent)) {
         return setNA("drm", "当前内核免打扰跳过或不支持");
       }
@@ -3582,19 +3615,21 @@
 
     // Biometrics (skip on Android/HarmonyOS so non-GMS Huawei/domestic ROMs never pop up Google Play Services FIDO2 dialogs)
     const pBio = (async () => {
+      if (policyBlocked("publickey-credentials-get")) return setNA("bio", "文档策略限制");
       if (isAndroidOrHarmony) return setNA("bio", "移动端免弹窗跳过 FIDO2/GMS 服务查询");
       const fn = window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable;
       if (!fn) return setNA("bio");
       const ok = await within(fn.call(PublicKeyCredential), 1500, null);
-      setProbe("bio", ok ? "已配备平台生物识别硬件 (Touch ID / Windows Hello / Face ID)" : "未检出内置生物识别模块");
+      setProbe("bio", ok ? "可用平台验证器（可能使用 PIN）" : "平台验证器未确认可用");
     })();
 
     // Bluetooth (skip on Android/HarmonyOS so OEM ROM permission guards never pop up nearby-device prompts)
     const pBt = (async () => {
+      if (policyBlocked("bluetooth")) return setNA("bt", "文档策略限制");
       if (isAndroidOrHarmony) return setNA("bt", "移动端免弹窗跳过蓝牙状态查询");
       if (!navigator.bluetooth?.getAvailability) return setNA("bt", "非 Chromium 内核未开放 WebBluetooth");
       const ok = await within(navigator.bluetooth.getAvailability(), 1500, null);
-      setProbe("bt", ok ? "本机蓝牙硬件可用" : "无蓝牙模块或已关闭");
+      setProbe("bt", ok ? "本机蓝牙硬件可用" : "当前不可用或未能确认");
     })();
 
     // Storage quota
@@ -3612,9 +3647,10 @@
 
   // 12. Browser Preferences, Anti-Automation, AdBlock, Extensions, Worker, iframe & 52-API Lies
   function probeNavAndPrefs() {
-    const ref = document.referrer || "";
+    let ref = "";
+    try { ref = new URL(document.referrer).origin; } catch (_) {}
     const navEntry = performance.getEntriesByType("navigation")[0];
-    setProbe("h_ref", ref ? `${ref} (${navEntry?.type || "navigate"})` : `直接访问 / 无 Referer (${navEntry?.type || "navigate"})`);
+    setProbe("h_ref", ref ? `${ref} (${navEntry?.type || "navigate"})` : `未暴露来源 (${navEntry?.type || "navigate"})`);
 
     const isDarkSys = mq("(prefers-color-scheme: dark)");
     R.sysDark = isDarkSys;
@@ -3686,7 +3722,7 @@
     const gpc = !!navigator.globalPrivacyControl;
     setProbe("dnt", `DNT: ${dnt ? "已开启" : "未开"} · GPC: ${gpc ? "已开启" : "未开"}`);
 
-    setProbe("cookies", navigator.cookieEnabled ? "已允许读写 Cookie" : "Cookie 已禁用", { tone: navigator.cookieEnabled ? "neutral" : "warn" });
+    setProbe("cookies", navigator.cookieEnabled ? "浏览器开关允许（未验证读写）" : "Cookie 已禁用", { tone: navigator.cookieEnabled ? "neutral" : "warn" });
     setProbe("pdf", navigator.pdfViewerEnabled != null ? (navigator.pdfViewerEnabled ? "内置 PDF 查看器已启用" : "未启用 PDF 查看器") : "未暴露");
     setProbe("history", `当前会话栈 ${window.history.length} 页`);
 
@@ -3703,15 +3739,25 @@
     });
   }
 
+  let permissionWatch;
   async function probePermissions() {
-    if (!navigator.permissions?.query) return setNA("perms");
+    permissionWatch?.abort();
+    const watch = permissionWatch = new AbortController();
     const items = [["geolocation", "定位"], ["notifications", "通知"], ["camera", "摄像头"], ["microphone", "麦克风"]];
-    const stateLabel = { granted: "已允许", denied: "已拒绝", prompt: "询问" };
-    const res = await Promise.all(items.map(([name, zh]) =>
-      within(navigator.permissions.query({ name }).then(s => `${zh}:${stateLabel[s.state] || s.state}`, () => null), 1200, null)
-    ));
-    const ok = res.filter(Boolean);
-    setProbe("perms", ok.length ? ok.join(" · ") : "未暴露权限状态");
+    const labels = { granted: "允许", denied: "拒绝（来源未明）", prompt: "询问" };
+    let results;
+    results = await Promise.all(items.map(async ([name, zh]) => {
+      if (policyBlocked(name)) return () => zh + ":文档策略限制";
+      if (!navigator.permissions?.query) return () => zh + ":查询不支持";
+      const st = await within(Promise.resolve().then(() => navigator.permissions.query({ name }))
+        .catch(e => e.name === "TypeError" ? "查询不支持" : "查询异常"), 1200, "超时");
+      st?.addEventListener?.("change", () => refresh(), { signal: watch.signal });
+      return () => zh + ":" + (labels[st?.state] || (typeof st === "string" ? st : "未知"));
+    }));
+    function refresh() {
+      if (results && !watch.signal.aborted) setProbe("perms", results.map(read => read()).join(" · "));
+    }
+    refresh();
   }
 
   // Dual AdBlock test: DOM cosmetic bait + Google adsbygoogle.js vs generate_204 network comparison
@@ -4515,7 +4561,7 @@
     ];
     const hwFull = await sha256(hwParts.join("|"));
     R.hwId = shortHash(hwFull);
-    setProbe("hwid", `${R.hwId}（由屏幕/核数/显卡/时区/字库决定，换浏览器仍一致）`);
+    setProbe("hwid", `${R.hwId}（非唯一，换设置或浏览器可能变化）`);
 
     const fpParts = [
       ...hwParts,
@@ -4529,11 +4575,11 @@
     const fpFull = await sha256(fpParts.join("|"));
     R.fpId = shortHash(fpFull);
     R.fpFull = fpFull;
-    setProbe("fpid", `${R.fpId}${R.canvasRand || R.auNoise ? "（已受动态防指纹加噪干扰）" : "（稳定跨站唯一标识）"}`);
+    setProbe("fpid", `${R.fpId}${R.canvasRand || R.auNoise ? "（已受动态防指纹加噪干扰）" : "（可能重复或变化）"}`);
 
     // Update KPI 4
     $("#kpiFpId").textContent = R.fpId;
-    $("#kpiHwId").textContent = `跨浏览器硬件码: ${R.hwId}`;
+    $("#kpiHwId").textContent = `环境摘要: ${R.hwId}`;
     drawFpSigil(fpFull);
 
     const visitEl = $("#kpiVisitState");
@@ -4740,7 +4786,7 @@
       R.clockMonoDrift = drift;
       monoTxt = ` · 单调时钟偏差 ${drift >= 0 ? "+" : ""}${drift} ms${Math.abs(drift) >= 2000 ? "（系统休眠或时钟被改）" : ""}`;
     }
-    const srvTxt = R.clockSkewMs != null ? ` · 较服务端 ${R.clockSkewMs >= 0 ? "+" : ""}${R.clockSkewMs} ms` : "";
+    const srvTxt = R.clockSkewMs != null ? ` · 服务端减本机估计 ${R.clockSkewMs >= 0 ? "+" : ""}${R.clockSkewMs} ms` : "";
     setProbe("clocksrc", internalGap > 1000
       ? `Date 接口相互矛盾 (${internalGap} ms)：Date.now / new Date / Date.parse 被部分 Hook${monoTxt}${srvTxt}`
       : `Date.now / new Date / Date.parse 一致${monoTxt}${srvTxt}`,
@@ -5821,6 +5867,7 @@
       R.wsPingRtt = null;
       return setNA("wsping", "WebSocket 不可用");
     }
+    const latency = insights?.latency("WS");
     const wsUrl = new URL("./api/who/ws-ping", location.href);
     wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
     wsUrl.searchParams.set("t", String(Date.now()));
@@ -5840,6 +5887,7 @@
       });
     } catch (e) {}
     const rtt = data?.wsPingRttMs;
+    for (const ms of data?.samples?.length ? data.samples : [null]) latency?.(ms);
     if (rtt == null) {
       R.wsPingRtt = null;
       return setNA("wsping", "网关未透传 WebSocket Upgrade 或连接受限");
@@ -6289,8 +6337,8 @@
           navigator.geolocation.getCurrentPosition(pos => {
             const { latitude: la, longitude: lo, accuracy: acc } = pos.coords;
             const dist = R.ipLat != null ? Math.round(haversineKm(R.ipLat, R.ipLon, la, lo)) : null;
-            setProbe("geoloc", `精度 ±${Math.round(acc)}m${dist != null ? ` · 距当前出口 IP 物理相隔 ${dist.toLocaleString("zh-CN")} km` : ""}`, {
-              tone: dist != null && dist > 300 ? "bad" : "ok"
+            setProbe("geoloc", `样本年龄 ${Number.isFinite(pos.timestamp) ? Math.max(0, Math.round((Date.now()-pos.timestamp)/1000))+"s" : "未知"} · 精度 ±${Math.round(acc)}m${dist != null ? ` · 距 IP 库估计位置 ${dist.toLocaleString("zh-CN")} km` : ""}`, {
+              why: "IP 库位置可能偏差较大，距离不能证明设备或网络异常。"
             });
           }, err => {
             setProbe("geoloc", err.code === 1 ? "已拒绝定位权限（隐私保护良好）" : "系统定位获取失败", { na: true });
@@ -6472,8 +6520,8 @@
         "修复铁律：坚持「同构宿主机」原则——Windows 电脑只配 Windows 环境，Mac 电脑只配 macOS 环境，切勿跨系统硬改 UA。"
       ],
       hwvirt: [
-        "通过 WebCodecs 视频硬解芯片探针、WebGL 渲染器与 60 组紧致浮点时间片尾延迟比（p98/p50）识别云主机 Hypervisor CPU 抢占（VM-Exit Steal）与无显卡容器。",
-        "建议在具备真实物理 GPU 的本地电脑运行浏览器，仅将网络层通过链式代理转发，避免在廉价无 GPU 超售云桌面上操作核心账号。"
+        "检查当前软件渲染和 CPU 调度波动；播放能效不用于判定硬件。",
+        "请在前台、低负载下重测，并检查浏览器图形加速设置。"
       ],
       tamper: [
         "检测到当前页面原生 JS 原型、Canvas/Audio 像素回读或 HTTP 请求头与 JS 读数不一致（通常由防关联插件、改 UA 扩展或注入式脚本引起）。",
@@ -6499,7 +6547,7 @@
       ],
       fp: [
         "隐藏真实公网 IP：开启代理客户端的「TUN 虚拟网卡 + 全局模式 (Global)」，或使用 Apple iCloud 专用代理等隐私中继，杜绝无代理直连或「绕过大陆」分流把真实家宽/蜂窝 IP 暴露给网站。",
-        "阻断跨站硬件指纹锁定：普通 Chrome / Edge 的 Canvas、WebGL 与音频特征在清 Cookie 甚至无痕模式下仍保持固定哈希；强防追踪场景可使用 Brave（内置 Farbling 动态随机加噪）、Firefox（开启 privacy.resistFingerprinting）或 Safari 高级防追踪与防指纹保护。",
+        "环境摘要由多个可变读数组成；不同设备可能得到相同结果，同一台设备也可能得到不同结果。",
         "清理无状态回访留痕：切换身份前需同时清空「Cookie 及其他网站数据」与「缓存的图片和文件」（含 HTTP ETag 缓存），或使用全新独立浏览器配置。"
       ],
       pq: [
@@ -7069,31 +7117,14 @@
       }
     }
 
-    // 15. hwvirt: Hypervisor CPU Steal Jitter, WASM SIMD & Dedicated Hardware Video Decoders
-    const steal = R.cpuBench?.stealRatio || 1;
-    const simd = R.cpuBench?.simdOk;
-    const hwc = Array.isArray(R.hwCodecs) ? R.hwCodecs.length : (typeof R.hwCodecs === "number" ? R.hwCodecs : null);
-    if (!R.cpuBench && !R.gpuSoft && !R.finished) {
-      out.hwvirt = { level: "info", summary: "正在采样 WASM SIMD 与 CPU 微基准抢占抖动…" };
-    } else if (R.gpuSoft) {
-      out.hwvirt = { level: "bad", summary: "检出 SwiftShader / Basic Render 软件虚拟显卡，缺少真实物理 GPU" };
-    } else if (simd === false) {
-      out.hwvirt = { level: "warn", summary: "WebAssembly 128-bit SIMD 向量指令不可用，疑似受限沙箱或老旧模拟容器" };
-    } else if (steal >= 7.5 && hwc != null && hwc === 0) {
-      out.hwvirt = { level: "bad", summary: `重度云主机虚拟化特征：CPU 调度抢占抖动达 ${steal}x 且 4 大主流视频硬解芯片全数为 0` };
-    } else if (steal >= 6.0 || (hwc != null && hwc === 0 && /^(macOS|Windows)$/.test(uaOs))) {
-      out.hwvirt = {
-        level: "warn",
-        summary: hwc === 0
-          ? `缺少专用视频硬解芯片支持 (0/4)，疑似运行于无直通显卡的虚拟机或远程云桌面`
-          : `CPU 紧致微基准尾延迟比偏高 (p98/p50=${steal}x)，存在宿主机调度抢占抖动`
-      };
+    // MediaCapabilities predicts playback, not physical hardware or virtualization.
+    const steal = R.cpuBench?.stealRatio;
+    if (R.gpuSoft) {
+      out.hwvirt = { level: "warn", summary: "本次使用软件渲染，可能与驱动或加速设置有关" };
+    } else if (!Number.isFinite(steal) || R.cpuBench?.timerQuantized) {
+      out.hwvirt = { level: "info", summary: R.finished ? "调度样本不足或计时精度受限" : "正在采样调度抖动…" };
     } else {
-      const jitterDesc = R.cpuBench?.timerQuantized ? "防指纹量化时钟保护正常" : `抢占抖动比 ${steal}x`;
-      out.hwvirt = {
-        level: "ok",
-        summary: `物理硬件特征自然：WASM SIMD 正常${hwc != null ? ` · ${hwc}/4 项视频硬解芯片就绪` : ""} · ${jitterDesc}`
-      };
+      out.hwvirt = { level: steal >= 6 ? "warn" : "ok", summary: `调度尾延迟比 ${steal}x；负载会影响结果，不能判定虚拟机` };
     }
 
     // 16. tamper: Environment Tampering & Native Prototype Lies
@@ -7256,7 +7287,7 @@
     } else if (!fpProtected) {
       out.fp = {
         level: "warn",
-        summary: `浏览器未启用动态防指纹随机化护盾，清 Cookie 甚至跨浏览器后物理硬件码 (#${(R.hwId || "").slice(0, 8) || "--"}) 仍固定可关联`
+        summary: `未识别到已知的动态随机化保护；环境特征可能被关联，但不能确认唯一性或跨浏览器稳定性`
       };
     } else {
       out.fp = {
@@ -7312,7 +7343,7 @@
     lease: "伪家宽与租赁",
     reputation: "黑名单与脏邻居",
     subpixel: "光栅化与控件",
-    hwvirt: "虚拟化与硬解",
+    hwvirt: "调度与渲染",
     tamper: "环境篡改检测",
     fpb: "浏览器读数不一致",
     ua: "UA 与高熵头",
@@ -7487,7 +7518,7 @@
         if (lkFp.realIpLeaked) return { single: "代理漏出真实 IP" };
         if (R.cacheResurrected) return { single: "ETag 缓存认出回访" };
         if ((R.lan || []).some(x => x && !x.endsWith(".local"))) return { single: "暴露局域网内网 IP" };
-        return { single: "固定硬件指纹" };
+        return { single: "环境特征可能可关联" };
       }
       default:
         return { single: lv === "bad" ? "高危冲突" : "可疑" };
@@ -7653,7 +7684,7 @@
     if (!R.finished) {
       const sSub = $("#scoreSub");
       if (sSub) {
-        sSub.textContent = `已采集 ${completedSet.size} / ${SNIFFERS.length} 项 · 全部确认后加载最终评分…`;
+        sSub.textContent = `已处理 ${completedSet.size} / ${SNIFFERS.length} 项 · 全部确认后加载最终评分…`;
       }
       const tabCkPending = $("#tabChecksBadge");
       if (tabCkPending) {
@@ -8354,11 +8385,11 @@
         {
           iconKey: "chip",
           icon: TILE_ICONS.chip,
-          label: "芯片与物理屏",
-          status: hwTone === "pending" ? "采样中" : hwTone === "bad" ? "虚拟化" : hwTone === "warn" ? "轻微异常" : "真机硬件",
+          label: "渲染与屏幕估值",
+          status: hwTone === "pending" ? "采样中" : R.gpuSoft ? "软件渲染" : hwTone === "warn" ? "待复核" : checks.hwvirt?.level === "info" ? "样本不足" : "已采样",
           tone: hwTone,
           val: cleanGpuShort.length > 18 ? cleanGpuShort.slice(0, 17) + "…" : cleanGpuShort,
-          sub: `${navigator.hardwareConcurrency || "?"} 核 · ${R.physScreen || "–"} · ${R.hz || 60}Hz`,
+          sub: `${navigator.hardwareConcurrency || "?"} 核 · ${R.physScreen || "–"} · ${R.hz ? R.hz + " Hz" : "帧率未测"}`,
           probes: "gpu,screen,hz,cpubench"
         },
         {
@@ -8374,11 +8405,11 @@
         {
           iconKey: "fp",
           icon: TILE_ICONS.fp,
-          label: "物理设备锁定",
-          status: fpTone === "pending" ? "计算中" : R.cacheResurrected ? "缓存暴露" : fpProtected ? "已加噪" : "固定指纹",
+          label: "环境特征摘要",
+          status: fpTone === "pending" ? "计算中" : R.cacheResurrected ? "缓存暴露" : fpProtected ? "已加噪" : "未确认保护",
           tone: fpTone,
-          val: `硬件 #${R.hwId ? R.hwId.slice(0, 8) : "--"}`,
-          sub: !fpReady ? "校验缓存 ETag 与硬件哈希…" : (fpProtected ? `${R.shieldLabel} 动态保护` : "清 Cookie 跨浏览器仍同码"),
+          val: `摘要 #${R.hwId ? R.hwId.slice(0, 8) : "--"}`,
+          sub: !fpReady ? "校验缓存 ETag 与硬件哈希…" : (fpProtected ? `${R.shieldLabel} 动态保护` : "非唯一，可能随环境变化"),
           probes: "hwid,fpid,etag,traces"
         }
       ];
@@ -8423,10 +8454,10 @@
     const clockStr = R.h12 ? "12 小时制" : "24 小时制";
     const gStr = `${R.gpuDiscrete || ""} ${R.gpuClean || ""}`;
     const isHighRig = !!R.gpuDiscrete || /RTX\s?(30|40|50)\d0|RX\s?[79]\d{3}|Apple M\d+ (Pro|Max|Ultra)|Apple M[45]/i.test(gStr);
-    const rigLabel = R.gpuSoft ? "虚拟机/软件渲染容器" : isHighRig && (R.hz || 60) >= 120 ? "高刷高性能工作站" : isHighRig ? "高算力生产力设备" : "日常主流终端";
+    const rigLabel = R.gpuSoft ? "当前使用软件渲染" : isHighRig && R.hz >= 120 ? "高刷高性能工作站" : isHighRig ? "高算力生产力设备" : "日常主流终端";
 
     const p1 = `推断你来自${chip(originText, ["langs", "tz", "ex_cn"], cnLeak || (origin?.cc && origin.cc !== R.ipCC) ? "warn" : "default", !!cnLeak, "，")}当前出口位于${chip(exitText, ["ip", "geo"], "default", true, "。")}阅读语言为${chip(langStr, ["langs"], "default", false, "，")}系统时钟设在${chip(tzStr, ["tz", "tzoff"], checks.tz?.level === "bad" ? "bad" : "default", false, "，")}使用${chip(clockStr, ["hour"], "default", false, "。")}`;
-    const p2 = `运行${chip(`${R.osLabel || "未知系统"} (${navigator.hardwareConcurrency || "?"} 核)`, ["os", "cpu", "arch"], "default", false, "，")}浏览器为${chip(`${R.engine || "?"} 内核 ${R.browserLabel || "浏览器"}`, ["browser", "engine", "engver"], "default", false, "，")}物理屏${chip(`${R.physScreen || "–"} · ${R.hz || 60}Hz`, ["screen", "hz"], "default", false, "，")}显卡${chip(cleanGpuShort, ["gpu", "webgpu"], R.gpuSoft ? "bad" : "default", false, "（")}${chip(rigLabel, ["gpu", "cpubench"], "default", false, "）。")}`;
+    const p2 = `运行${chip(`${R.osLabel || "未知系统"} (${navigator.hardwareConcurrency || "?"} 核)`, ["os", "cpu", "arch"], "default", false, "，")}浏览器为${chip(`${R.engine || "?"} 内核 ${R.browserLabel || "浏览器"}`, ["browser", "engine", "engver"], "default", false, "，")}渲染像素估值${chip(`${R.physScreen || "–"} · ${R.hz ? R.hz + " Hz" : "帧率未测"}`, ["screen", "hz"], "default", false, "，")}显卡${chip(cleanGpuShort, ["gpu", "webgpu"], R.gpuSoft ? "bad" : "default", false, "（")}${chip(rigLabel, ["gpu", "cpubench"], "default", false, "）。")}`;
     const netTypeDesc = R.netKind === "dc" ? `机房线路 (${R.org || R.asn})` : R.netKind === "mobile" ? `蜂窝移动 (${R.org || R.asn})` : `原生宽带 (${R.org || R.asn})`;
     const rttDesc = R.httpRtt != null && R.srvTcpRtt != null ? `HTTP ${R.httpRtt}ms / 握手 ${R.srvTcpRtt}ms` : "延迟已采样";
     const purityPhrase = usablePurity ? `纯净度${chip(`${pur.score}/100 (${pur.grade})`, ["rep_score", "rep_votes"], pur.score >= 82 ? "ok" : pur.score >= 58 ? "warn" : "bad", false, "，")}` : "";
@@ -8877,7 +8908,7 @@
       if (R.isSharedView) {
         const shareUrl = location.href;
         const lines = [
-          `【WhoProbe v7.7 · 公开脱敏体检快照 #${R.shareId || "-"}】`,
+          `【WhoProbe v7.10.0 · 公开脱敏体检快照 #${R.shareId || "-"}】`,
           `伪装健康度: ${R.score ?? "--"}/100 (等级 ${R.grade || "-"}) · 暴露破绽: ${R.totalIssues ?? 0} 处`,
           `脱敏链接: ${shareUrl}`,
           ``,
@@ -8895,14 +8926,14 @@
       const masked = document.body.classList.contains("is-masked");
       const pur = R.intel?.purity;
       const lines = [
-        `【WhoProbe v7.7 · 200项全栈指纹与出口信誉体检报告】`,
+        `【WhoProbe v7.10.0 · 200项全栈指纹与出口信誉体检报告】`,
         `伪装健康度: ${R.score ?? "--"}/100 (等级 ${R.grade || "-"}) · 暴露破绽: ${R.totalIssues ?? 0} 处`,
         `出口纯净度: ${pur ? `${pur.score}/100 (${pur.grade} 级)` : "--"} · 脏邻居: ${R.intel?.cidr?.neighbours?.dirtyCount ?? 0} 个`,
-        `推断设备: ${R.osLabel || "-"} · ${R.browserLabel || "-"} · 屏幕 ${R.physScreen || "-"} @ ${R.hz || 60}Hz`,
+        `推断设备: ${R.osLabel || "-"} · ${R.browserLabel || "-"} · 屏幕 ${R.physScreen || "-"} @ ${R.hz ? R.hz + " Hz" : "帧率未测"}`,
         `显卡渲染: ${R.gpuDiscrete ? R.gpuDiscrete + " + " + R.gpuClean : (R.gpuClean || "-")}`,
         `网络出口: ${masked ? "[已隐藏]" : (R.ip || "-")} (${countryName(R.ipCC)} · ${masked ? "[运营商已隐藏]" : (R.org || "-")})`,
         `三维测距: 浏览器 HTTP ${R.httpRtt ?? "-"}ms / 控制帧 Pong ${R.wsPingRtt ?? "-"}ms / 服务端 TCP 握手 ${R.srvTcpRtt ?? "-"}ms / STUN UDP ${R.stunRttMs ?? "-"}ms`,
-        `跨站指纹: ${masked ? "[已隐藏]" : (R.fpId || "-")} · 物理硬件码: ${masked ? "[已隐藏]" : (R.hwId || "-")}`,
+        `浏览器摘要: ${masked ? "[已隐藏]" : (R.fpId || "-")} · 环境摘要: ${masked ? "[已隐藏]" : (R.hwId || "-")}`,
         ``,
         `[异常与风险项]`
       ];
@@ -8918,7 +8949,7 @@
     $("#btnCopyJson")?.addEventListener("click", () => {
       const masked = document.body.classList.contains("is-masked");
       const payload = {
-        version: "7.9.6",
+        version: "7.10.0",
         timestamp: new Date().toISOString(),
         score: R.score,
         grade: R.grade,
@@ -8928,10 +8959,12 @@
         inspectedIp: masked ? null : (R.extIntel?.targetIp || null),
         exit: masked ? { country: R.ipCC, netKind: R.netKind } : { ip: R.ip, country: R.ipCC, asn: R.asn, org: R.org, netKind: R.netKind },
         rtt: { browserHttpMs: R.httpRtt, wsPingPongMs: R.wsPingRtt, serverTcpHandshakeMs: R.srvTcpRtt, stunUdpMs: R.stunRttMs, muxBurst: R.muxBurst || null },
-        packet: R.srv?.packet || null,
+        packet: masked ? null : R.srv?.packet || null,
         tls443: R.intel?.tls443 || null,
-        ids: { fingerprintId: R.fpId, hardwareId: R.hwId },
+        ids: masked ? null : { fingerprintId: R.fpId, hardwareId: R.hwId },
         checks: R.checks,
+        probeStatus: R.status,
+        probeSources: Object.fromEntries(SNIFFERS.map(([id]) => [id, probeSource(id)])),
         probes: masked
           ? Object.fromEntries(Object.entries(R.values || {}).map(([k, v]) => [k, SNIFFER_MAP[k]?.mask ? "[MASKED]" : v]))
           : R.values
@@ -9062,7 +9095,7 @@
       label: t.label || "",
       status: t.status || "",
       tone: t.tone === "bad" || t.tone === "warn" || t.tone === "ok" ? t.tone : "neutral",
-      val: idx === 5 ? "硬件 #**** (已脱敏)" : scrubClientShareText(t.val || ""),
+      val: idx === 5 ? "摘要 #**** (已脱敏)" : scrubClientShareText(t.val || ""),
       sub: scrubClientShareText(t.sub || "")
     }));
 
@@ -9689,6 +9722,7 @@
     const seq = ++runSeq;
     R = { t0: performance.now(), values: {}, finished: false };
     completedSet = new Set();
+    insights?.start();
     resetPendingScoreUI();
 
     const rerunBtn = $("#btnRerun"), rerunTxt = $("#btnRerunText");
@@ -9726,6 +9760,7 @@
     probeJitWarm();
     initInteractiveProbes();
 
+    insights?.phase("同步");
     // Phase 2: Fonts, Graphics, Canvas & High-Entropy Hints (needed for composite IDs & portrait)
     await Promise.all([
       probeFonts(),
@@ -9748,6 +9783,7 @@
     renderPortrait();
     renderTargetSimulator();
 
+    insights?.phase("图形与环境");
     // Phase 3: 全并行启动服务端抓包、多源出口情报、分流矩阵与异步硬件探针（消除高延迟住宅代理串行等待！）
     // 先发出首包 /api/who/me 以优先捕获干净 TCP SYN，80ms 后立即并发启动全部探针；一旦关键链路返回即渐进刷新 UI
     const pSrv = probeServer().then(() => {
@@ -9822,6 +9858,7 @@
 
     if (seq !== runSeq) return;
 
+    insights?.phase("网络与异步");
     // Phase 4: Derived Cross-Source Probes (Candidate IP Meta Reconciliation, Mux Jitter Cross-Check, IPv6 MAC, Shield Attribution, Composite Hardware/FP IDs)
     await reconcileCandidateIpMeta();
     refreshMuxJitterProbe();
@@ -9839,6 +9876,7 @@
     await probeCompositeIds();
 
     R.finished = true;
+    insights?.phase("汇总", true);
     const elapsedSec = ((performance.now() - R.t0) / 1000).toFixed(1);
 
     renderChecksAndScore(true);
@@ -9849,6 +9887,7 @@
     const bar = $("#topProgBar");
     if (bar) bar.style.width = "100%";
     const stTxt = $("#liveStatusText");
+    insights?.coverage(R.status, SNIFFERS.length);
     if (stTxt) stTxt.textContent = `已完成 ${completedSet.size}/${SNIFFERS.length} 项 · ${elapsedSec}s`;
     if (dot) dot.className = "size-1.5 shrink-0 rounded-full bg-emerald-500";
     const elap = $("#portraitElapsed");
@@ -9886,6 +9925,7 @@
       }
     }
 
-    runAll();
+    if (document.prerendering) document.addEventListener("prerenderingchange", runAll, { once: true });
+    else runAll();
   });
 })();

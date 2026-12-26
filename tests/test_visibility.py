@@ -198,6 +198,40 @@ class VisibilityHttpTest(unittest.TestCase):
             self.assertEqual(self.request("GET", "/api/who/visibility/bgp?prefix=8.8.8.0%2F24")[0], 200)
             lookup.assert_called_once_with("8.8.8.0/24")
 
+    def test_device_permissions_and_notice(self):
+        for mount in ("", "/who"):
+            _, headers, page = self.request("GET", mount + "/")
+            self.assertIn("camera=()", headers["Permissions-Policy"])
+            self.assertIn("wp_prepare;dur=", headers["Server-Timing"])
+            self.assertIn("未开启访问记录", page.decode())
+            with patch.object(probe, "ADMIN_STORE", object()):
+                _, _, page = self.request("GET", mount + "/")
+                self.assertIn("已开启访问记录", page.decode())
+            _, headers, lab = self.request("GET", mount + "/device-check")
+            self.assertIn("camera=(self)", headers["Permissions-Policy"])
+            self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+            self.assertNotIn(b"app.js", lab)
+
+    def test_sample_boundaries(self):
+        path = "/who/api/who/visibility/transfer"
+        opts = {"X-Who-Sample": "1", "Accept-Encoding": "gzip"}
+        self.assertEqual(self.request("GET", path)[0], 403)
+        self.assertEqual(self.request("GET", path, dict(opts, **{"Sec-Fetch-Site": "cross-site"}))[0], 403)
+        status, headers, data = self.request("GET", path, opts)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(data), visibility.TRANSFER_SIZE)
+        self.assertNotIn("Content-Encoding", headers)
+        opts["Content-Type"] = "application/octet-stream"
+        self.assertEqual(self.request("POST", path, opts, b"x")[0], 400)
+        self.assertTrue(json.loads(self.request("POST", path, opts, data)[2])["ok"])
+        _, headers, _ = self.request("GET", "/who/size-check")
+        self.assertIn("Sec-CH-Viewport-Width", headers["Accept-CH"])
+        _, headers, sample = self.request("GET", "/who/size-result", {"Sec-CH-DPR": "2.5",
+                                                                       "Sec-CH-Viewport-Width": "private"})
+        self.assertIn(b"<dd>2.5</dd>", sample)
+        self.assertNotIn(b"private", sample)
+        self.assertEqual(headers["Accept-CH"], visibility.ACCEPT_CH)
+
     def test_html_responses_disable_local_network_permission_prompts(self):
         status, headers, _ = self.request("GET", "/")
         self.assertEqual(status, 200)

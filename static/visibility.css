@@ -69,3 +69,18 @@
 .visibility-credentials label { flex: 1 1 13rem; min-width: 0; color: var(--wp-v-muted); font-size: .8rem; }
 .visibility-credentials input { display: block; margin-top: .2rem; width: 100%; background: transparent; }
 .visibility-boundary { border-inline-start: 3px solid var(--wp-v-signal); padding-inline-start: .7rem; }
+
+.wp-inset {
+  position: fixed; top: 0; left: 0; width: 0; height: 0; visibility: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden; pointer-events: none;
+}
+#clientInsights .visibility-details { border-top: 1px solid var(--wp-v-line); margin-top: .65rem; padding-top: .65rem; }
+#clientInsights summary { width: 100%; }
+#clientTests :is(video,input) { max-width: 100%; border-radius: .5rem; margin-block: .5rem; }
+#clientTests input { padding: .4rem; border: 1px solid var(--wp-v-line); }
+#clientTests video { background: #121820; }
+.wp-device { margin: 0 auto; padding: 5vh 1rem; max-width: 42rem; font: 16px/1.6 system-ui, sans-serif; }
+.wp-device h1 { font-size: 1.6rem; }
+.wp-device button { font-size: 1rem; margin: .25rem; }
+.wp-device output { display: block; margin: .5rem; overflow-wrap: anywhere; }

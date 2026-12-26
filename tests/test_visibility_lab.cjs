@@ -142,13 +142,20 @@ if (process.argv.includes('--fixture')) {
 
   test('storage attempts cleanup after post-write readback is denied', async () => {
     const origin = new URL('https://frames.test/frame');
-    let marker = null, removes = 0, cookie = '';
+    let marker = null, removes = 0;
+    const cookies = new Map();
     const denied = () => new DOMException('storage unavailable', 'SecurityError');
     const storageWin = {
       location: origin, history: { replaceState(_data, _title, path) { origin.pathname = path; } },
       document: {
-        get cookie() { return cookie; },
-        set cookie(value) { cookie = value.includes('Max-Age=0;') ? '' : value.split(';')[0]; }
+        hasStorageAccess: async () => false,
+        get cookie() { return [...cookies.values()].join('; '); },
+        set cookie(value) {
+          const name = value.split('=')[0];
+          assert.equal(name.endsWith('_chips'), value.includes('; Partitioned'));
+          if (value.includes('Max-Age=0;')) cookies.delete(name);
+          else cookies.set(name, value.split(';')[0]);
+        }
       },
       localStorage: {
         getItem() { if (marker) throw denied(); return null; },
@@ -161,13 +168,17 @@ if (process.argv.includes('--fixture')) {
     const sample = await session.sample;
     assert.equal(sample.controls.cookie, 'ok');
     assert.equal(sample.controls.localStorage, 'blocked');
-    assert.ok(marker && cookie);
+    assert.ok(marker);
+    assert.equal(cookies.size, 2);
+    assert.equal(sample.controls.partitionedCookie, 'ok');
+    assert.equal(sample.access, false);
     const cleanup = await session.clean(true);
     assert.deepEqual(cleanup.cookie, { retained: true, cleaned: true });
     assert.equal(cleanup.localStorage.cleaned, false); // Removed, but readback could not be verified.
     assert.equal(marker, null);
     assert.equal(removes, 1);
-    assert.equal(cookie, '');
+    assert.deepEqual(cleanup.partitionedCookie, { retained: true, cleaned: true });
+    assert.equal(cookies.size, 0);
   });
 
   test('TURN configuration admits no STUN, userinfo, or unrelated URL options', () => {
@@ -244,7 +255,8 @@ if (process.argv.includes('--fixture')) {
   const rtcConfig = { urls: 'turn:relay.example.com', username: 'short-lived:user', credential: 'temporary', timeoutMs: 70 };
   test('RTC needs a matching nonce echo, filters non-relay ICE, and closes every resource', async () => {
     const { lab, peers, channels, added } = rtcFixture();
-    const result = await lab.rtc(rtcConfig);
+    const result = await lab.rtc({...rtcConfig, measureQuality: true});
+    assert.equal(result.quality.samples.length, 5);
     assert.equal(result.status, 'connected');
     assert.equal(result.selected.b.rttMs, 53);
     assert.ok(peers.every(peer => peer.config.iceTransportPolicy === 'relay' && peer.closed));

@@ -15,6 +15,7 @@ const instrumented = app.replace(/\}\)\(\);\s*$/, `
     readCpu: probeCpuArch,
     readPopup: probePopupBlocker,
     readHardware: probeAsyncHardware,
+    readPermissions: probePermissions,
     readMqScreen: probeMqScreen,
     readFontLocal: probeFontLocal,
     readHeaders: probeHeaderForensics,
@@ -68,7 +69,7 @@ function harness({ mainMemory, workerMemory, iframeMemory, mainPlatform = "MacIn
   };
   const sandbox = {
     document, navigator, screen, window: { Worker, Blob, RTCPeerConnection: peer }, Worker, Blob, URL, Intl,
-    performance: performance || { getEntriesByType: () => [], now: () => 20 }, fetch, AbortSignal, crypto: require("node:crypto").webcrypto, clearTimeout,
+    AbortController, performance: performance || { getEntriesByType: () => [], now: () => 20 }, fetch, AbortSignal, crypto: require("node:crypto").webcrypto, clearTimeout,
     CSS: cssSupports ? { supports: cssSupports } : undefined,
     location: { hostname: "localhost", href: "http://localhost/", search: "" },
     setTimeout() {}, // the fake worker sends its reply in a microtask; no timeout needs to fire
@@ -77,6 +78,8 @@ function harness({ mainMemory, workerMemory, iframeMemory, mainPlatform = "MacIn
     port = { start() {}, close() {}, postMessage() { this.onmessage({ data: shared }); } };
   };
   vm.runInNewContext(instrumented, sandbox, { filename: "static/app.js" });
+  sandbox.tests.navigator = navigator;
+  sandbox.tests.doc = document;
   sandbox.tests.node = id => nodes[`#${id}`];
   sandbox.tests.setState({ finished: true, values: {}, ...state });
   return sandbox.tests;
@@ -1014,7 +1017,26 @@ test("geo verification stays a clue: unmeasured results are never shown as confl
   assert.equal(api.read("rep_spamhaus"), "命中 网段 1.10.16.0/20");
   assert.equal(api.read("rep_fcrdns"), "正向解析不一致 · a.test");
   assert.equal(api.read("rep_keyed"), "未配置密钥");
-  assert.equal(api.read("rep_devices"), "近 7 天 6 种设备");
+  assert.equal(api.read("rep_devices"), "近 7 天 6 种系统与浏览器组合（非设备数）");
   api.geoVerify(null);
   assert.equal(api.read("rep_ranging"), "未测出");
+});
+test("policy denial, enumeration failure and lack of energy efficiency are distinct", async () => {
+  const h = harness({state:{dev:{os:"Windows"},cpuBench:{stealRatio:1.2,simdOk:true}}});
+  h.doc.featurePolicy = { features: () => ["camera"], allowsFeature: () => false };
+  const asked = [];
+  h.navigator.permissions = {query: async ({name})=>{asked.push(name);return {state:"prompt"};}};
+  h.navigator.mediaDevices = {enumerateDevices:async()=>{throw new Error("unavailable");}};
+  h.navigator.mediaCapabilities = {decodingInfo:async()=>({supported:true,smooth:true,powerEfficient:false})};
+  await h.readHardware();
+  await h.readPermissions();
+  assert.match(h.read("perms"), /摄像头:文档策略限制/);
+  assert.ok(!asked.includes("camera") && asked.includes("microphone"));
+  assert.doesNotMatch(h.read("media"), /摄像头 0/);
+  assert.match(h.read("hwdec"), /流畅 是，节能 否/);
+  assert.equal(h.check().hwvirt.level,"ok");
+  h.navigator.mediaCapabilities.decodingInfo=async()=>{throw new TypeError()};
+  await h.readHardware();
+  assert.equal(h.getState().status.hwdec,"未测");
+  assert.equal(h.check().hwvirt.level,"ok");
 });

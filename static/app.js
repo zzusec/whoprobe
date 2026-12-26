@@ -46,7 +46,8 @@
     lastVisit: "whoprobe:last",
     prevChecks: "whoprobe:prev",
     history: "whoprobe:hist",
-    traceTag: "whoprobe:tag"
+    traceTag: "whoprobe:tag",
+    queryToken: "whoprobe:qtoken"
   };
 
   /* ---------- Passive input-event trust recorder (armed at script load, summarized at the end of each scan) ---------- */
@@ -2153,6 +2154,19 @@
     if (tgtBadge) tgtBadge.textContent = `当前评估外部查询 IP: ${ext.targetIp}`;
   }
 
+  // 查询他人 IP：带上已保存的 token 与管理后台会话；401 单独返回，便于提示输入。
+  async function fetchExtIntel(ip, ms) {
+    const token = store.get(SK.queryToken);
+    const res = await within(fetch(`./api/who/intel?ip=${encodeURIComponent(ip)}&t=${Date.now()}`, {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    }), ms, null).catch(() => null);
+    if (!res) return null;
+    if (res.status === 401) return { ok: false, error: "token_required" };
+    return within(res.json(), ms, null).catch(() => null);
+  }
+
   async function probeIntel() {
     const pSelf = (async () => {
       let d = await getJSON(`./api/who/intel?t=${Date.now()}`, 15000, "omit").catch(() => null);
@@ -2160,13 +2174,14 @@
       return d;
     })();
     const pExt = externalQueryIp
-      ? getJSON(`./api/who/intel?ip=${encodeURIComponent(externalQueryIp)}&t=${Date.now()}`, 15000, "omit").catch(() => null)
+      ? fetchExtIntel(externalQueryIp, 15000)
       : Promise.resolve(null);
 
     const [selfData, extData] = await Promise.all([pSelf, pExt]);
     if (selfData && selfData.ok) {
       R.intel = selfData;
     }
+    if (extData && extData.error === "token_required") showToast("查询其他 IP 需要 Token");
     if (extData && extData.ok && !extData.isSelfEgress) {
       R.extIntel = extData;
     } else {
@@ -2199,8 +2214,21 @@
       return;
     }
     if (btn) { btn.disabled = true; btn.textContent = "查询中…"; }
-    const data = await getJSON(`./api/who/intel?ip=${encodeURIComponent(q)}&t=${Date.now()}`, 10000, "omit").catch(() => null);
+    let data = await fetchExtIntel(q, 10000);
+    if (data && data.error === "token_required") {
+      const token = (window.prompt("查询 Token") || "").trim();
+      // 请求头只能放可见 ASCII，其他字符会让 fetch 直接抛错。
+      if (/^[\x21-\x7e]+$/.test(token)) {
+        store.set(SK.queryToken, token);
+        data = await fetchExtIntel(q, 10000);
+      }
+      if (data && data.error === "token_required") store.del(SK.queryToken);
+    }
     if (btn) { btn.disabled = false; btn.textContent = "查询"; }
+    if (data && data.error === "token_required") {
+      showToast("Token 无效");
+      return;
+    }
     if (!data || !data.ok) {
       showToast("请输入有效的公网 IPv4 或 IPv6 地址（不支持内网保留地址）");
       return;

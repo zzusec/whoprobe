@@ -128,6 +128,8 @@ sudo systemctl edit who-probe
 # 可选第 9 源 ipdata.co，经自建代理池的只读接口查询（仅 HTTPS）：
 # Environment=WHOPROBE_IPDATA_URL=https://<代理池域名>/api/v1/ipdata
 # Environment=WHOPROBE_IPDATA_KEY=...
+# 可选：查询其他 IP（/api/who/intel?ip=）需要 Authorization: Bearer <token>，至少 24 个字符
+# Environment=WHOPROBE_QUERY_TOKEN=...
 ```
 
 ### 3. 配置 Nginx 反向代理

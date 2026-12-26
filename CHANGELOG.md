@@ -1,5 +1,12 @@
 # Changelog
 
+## [v7.9.18] - 2026-12-26
+
+- `/api/who/intel?ip=` 查询非本机出口 IP 时可要求 token：设置 `WHOPROBE_QUERY_TOKEN`（至少 24 个字符）后，须带 `Authorization: Bearer <token>` 或已登录管理后台，否则返回 401；查询自己的出口 IP 不受影响，未设置时行为不变。页面首次查询其他 IP 时会要求输入 token 并保存在浏览器本地。
+- 新增 `deploy/update-from-mac.sh`：从本地仓库把已发布版本更新到非 git 部署的服务器，含备份、自检与失败回滚，并可设置查询 token。
+
+---
+
 ## [v7.9.17] - 2026-12-26
 
 - 新增可选的第 9 个情报源 ipdata.co，经自建代理池的只读接口查询（`WHOPROBE_IPDATA_URL`、`WHOPROBE_IPDATA_KEY`）。未配置时行为不变；命中同网段缓存时只采用 ASN 与企业类型，不采用 VPN、代理、Tor 等单 IP 标记。启用后，被查询的公网 IP 会发送给该端点与 ipdata.co。

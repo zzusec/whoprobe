@@ -448,6 +448,45 @@ class WireFixtures(unittest.TestCase):
                 route(handler([consent, ("X-Real-IP", "1.1.1.1")], peer=own, local=V4[2:]), "/api/who/intel")
                 inspect.assert_called_with(own[0], enable_active_443=True, enable_port_scan=True)
 
+    def test_query_token_guards_only_other_ips(self):
+        token = "q" * 32
+        own = ("8.8.8.8", 50121)
+        auth = probe.admin_store.AdminAuth("admin-password")
+
+        def query(path, headers=()):
+            h = handler(headers, peer=own, local=V4[2:])
+            body = route(h, path)
+            return h._send_json.call_args.kwargs.get("status", 200), body
+
+        other = "/api/who/intel?ip=1.1.1.1"
+        with patch.object(probe.egress_intel, "inspect_ip_intelligence", return_value={"ok": True}) as inspect, \
+                patch.object(probe, "record_admin_visit_async"), patch.object(probe, "ADMIN_AUTH", auth):
+            self.assertEqual(query(other)[0], 200)
+            with patch.object(probe, "QUERY_TOKEN", token):
+                inspect.reset_mock()
+                for path, headers in (
+                    (other, ()),
+                    (other, [("Authorization", "Bearer wrong")]),
+                    (other, [("Authorization", "Bearer \u00e9")]),
+                    (other, [("Authorization", token)]),
+                    (other, [("Authorization", "Bearer admin-password")]),
+                    (other, [("X-Real-IP", "1.1.1.1")]),
+                    (other, [("Cookie", "wp_adm=1.2.3")]),
+                    (other + "&token=" + token, ()),
+                    ("/api/who/intel?ip=not-an-ip", ()),
+                    ("/who/api/who/intel?ip=1.1.1.1", ()),
+                ):
+                    status, body = query(path, headers)
+                    self.assertEqual((status, body["error"]), (401, "token_required"), (path, headers))
+                inspect.assert_not_called()
+                for path, headers in (
+                    ("/api/who/intel", ()),
+                    ("/api/who/intel?ip=8.8.8.8", ()),
+                    (other, [("Authorization", "Bearer " + token)]),
+                    (other, [("Cookie", "wp_adm=" + auth.issue_session_cookie())]),
+                ):
+                    self.assertEqual(query(path, headers)[0], 200, (path, headers))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -67,7 +67,9 @@ sudo systemctl status who-probe</code></pre>
 # Environment=WHOPROBE_IPLOCATE_KEY=...
 # 可选第 9 源 ipdata.co，经自建代理池的只读接口查询（仅 HTTPS）：
 # Environment=WHOPROBE_IPDATA_URL=https://&lt;代理池域名&gt;/api/v1/ipdata
-# Environment=WHOPROBE_IPDATA_KEY=...</code></pre>
+# Environment=WHOPROBE_IPDATA_KEY=...
+# 可选：查询其他 IP（/api/who/intel?ip=）需要 Authorization: Bearer &lt;token&gt;，至少 24 个字符
+# Environment=WHOPROBE_QUERY_TOKEN=...</code></pre>
 <h3>3. 配置 Nginx 反向代理</h3>
 <p>参考 [<code>deploy/nginx-example.conf</code>](./deploy/nginx-example.conf) 配置子路径 <code>/who/</code> 或独立域名，测试并重载：</p>
 <pre><code>sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></pre>

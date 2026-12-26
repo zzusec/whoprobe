@@ -68,6 +68,8 @@ SHARE_STORE: share_store.ShareStore | None = None
 _SHARE_STORE_LOCK = threading.Lock()
 _SHARE_RATE_SALT = secrets.token_hex(16)
 ADMIN_AUTH: admin_store.AdminAuth | None = None
+# 查询非本机出口 IP 所需的 token；为空时不限制（兼容旧部署）。
+QUERY_TOKEN = ""
 ADMIN_STORE: admin_store.AdminStore | None = None
 
 
@@ -2473,6 +2475,19 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
         )
         return ok, None
 
+    def _query_authorized(self) -> bool:
+        """查询他人 IP 的授权：Authorization: Bearer <token>，或已登录的管理后台会话。
+
+        token 不接受 URL 参数，避免进入访问日志与 Referer。
+        """
+        if not QUERY_TOKEN:
+            return True
+        scheme, _, value = self._single_header("Authorization").partition(" ")
+        if scheme.lower() == "bearer" and hmac.compare_digest(value.strip().encode("utf-8"), QUERY_TOKEN.encode("utf-8")):
+            return True
+        # 只传 Cookie：不让这个公开接口成为猜测管理口令的入口。
+        return ADMIN_AUTH is not None and ADMIN_AUTH.verify_request_headers(self.headers.get("Cookie") or "", "")
+
     def _require_admin(self, qs: dict[str, list[str]] | None = None) -> bool:
         ok, _ = self._check_admin_access(qs)
         if not ok:
@@ -2842,6 +2857,13 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
             target_public, _ = egress_intel.normalize_public_ip(target_ip)
             client_public, _ = egress_intel.normalize_public_ip(client_ip)
             is_self_query = not req_ip or (target_public is not None and target_public == client_public)
+            if not is_self_query and not self._query_authorized():
+                self._send_json(
+                    {"ok": False, "error": "token_required"},
+                    status=HTTPStatus.UNAUTHORIZED,
+                    extra_headers={"WWW-Authenticate": "Bearer"},
+                )
+                return
             # 任意 ?ip（即使等于访客）只查被动情报；主动探测必须为双方显式同意的原始对端。
             wire_key = self._observed_wire_key() if ENABLE_ACTIVE_443 and "ip" not in qs else None
             active = bool(not self._head_only and wire_key and target_public == wire_key[0]
@@ -3479,7 +3501,7 @@ def _parse_host_port(spec: str, default_port: int) -> tuple[str, int]:
 
 def main(*, enable_builtin_admin: bool = True) -> None:
     global SNIFFER, TLS_BRIDGE, QUIC_COLLECTOR, ENABLE_ACTIVE_443, TRUSTED_EDGES, VISIBILITY_VIEW
-    global ADMIN_AUTH, ADMIN_STORE
+    global ADMIN_AUTH, ADMIN_STORE, QUERY_TOKEN
     parser = argparse.ArgumentParser(description="WhoProbe v7.9：网站可见性、协议与出口诊断")
     visibility.add_arguments(parser)
     visibility_dns.add_arguments(parser)
@@ -3511,6 +3533,10 @@ def main(*, enable_builtin_admin: bool = True) -> None:
     if args.self_test:
         run_self_test()
         return
+
+    QUERY_TOKEN = (os.environ.get("WHOPROBE_QUERY_TOKEN") or "").strip()
+    if QUERY_TOKEN and len(QUERY_TOKEN) < 24:
+        parser.error("WHOPROBE_QUERY_TOKEN 至少 24 个字符")
 
     data_dir_arg = args.data_dir or None
     get_share_store(data_dir_arg)

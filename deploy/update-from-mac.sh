@@ -3,7 +3,7 @@
 #
 #   ./deploy/update-from-mac.sh root@<服务器>
 #
-# 先检查、确认后再改；备份原代码，启动失败自动恢复，不删除服务器文件。
+# 检查通过后直接更新，不再询问；备份原代码，启动失败自动恢复，不删除服务器文件。
 # 已有 token 会沿用（ROTATE=1 换新），结束时复制到剪贴板，不打印。
 # 兼容 macOS bash 3.2：变量后紧跟中文时必须写成 ${VAR}。
 set -euo pipefail
@@ -71,10 +71,6 @@ if [ "${ROTATE:-0}" != 1 ]; then TOKEN="$(read_token)"; fi
 case "$TOKEN" in *[!A-Za-z0-9._-]*) die "现有 token 含特殊字符，请用 ROTATE=1 重新生成" ;; esac
 echo "将更新到："
 git -C "$REPO" --no-pager log --oneline -1 origin/main
-
-printf '\n将更新代码、启用查询 token 并重启 %s。继续？[y/N] ' "$UNIT"
-read -r answer
-case "$answer" in y|Y|yes) ;; *) echo '已取消，未做任何修改'; exit 0 ;; esac
 
 say "更新"
 upload="$(ssh -n "$HOST" 'mktemp /tmp/whoprobe-release.XXXXXX')"

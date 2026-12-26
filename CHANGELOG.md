@@ -1,5 +1,16 @@
 # Changelog
 
+## [v7.9.16] - 2026-12-26
+
+- 修正指纹口径并用 FoxIO 官方 pcap 与 RFC 7541 示例核对：`JA4T` 逐个计入 EOL 填充、缺失的 MSS/窗口缩放写作 `00`（macOS 与部分旧系统的指纹会变化）；`JA4` 按规范处理单字符及非 ASCII ALPN、按扩展是否存在判断 SNI、忽略签名算法中的 GREASE；Akamai HTTP/2 指纹第三段只计独立 `PRIORITY` 帧，Chrome 哈希现与公开库一致（`52d84b11…`）；修正 HPACK Huffman 表 7 个符号的码长。
+- 出口 ASN 与前缀改以 RIPE RIS 实测 BGP 起源为准，各库不一致或平票时不再任意取值，RPKI 用同一条路由校验；RIPEstat 的 `invalid_asn` / `invalid_length` 现正确判为无效（此前从未触发）。
+- 定位共识的城市与地区取自同一批来源并加权，时区单独加权；FreeIPAPI 返回一国全部时区时不再误取第一个；Shodan 主机名不再当作 PTR。
+- 适配 ipapi.is 免 Key 接口的新结构：只计入定位与 ASN，不把缺失的匿名标记当作未命中。可选环境变量 `WHOPROBE_IPAPIIS_KEY`、`WHOPROBE_IPLOCATE_KEY` 恢复完整字段或提高额度。无 Key 时 ipapi.is 每 IP 每日仅 30 次；上游返回 429 后暂停请求该源。
+- RDAP 改用 ARIN 引导端点并以 `rdap.org` 备用；统一 RIR 名称，避免 `RIPE NCC` 与 `RIPE`、`registro.br` 与 `LACNIC` 被误判为跨区租赁。
+- 修正名称误判：哥伦比亚运营商、Dmitry、Belarus、LeaseWeb 等不再误命中机房或租赁关键词；KDDI、Vodafone、NTT DOCOMO BUSINESS 等固网不再按品牌名判为蜂窝。更新已易主或注销的 ASN（8100、31173、33438、44477）。
+
+---
+
 ## [v7.9.15] - 2026-11-28
 
 - 修复「防追踪 (`privacy`)」视角漏计真实请求 IP 分流漏底与代理穿帮项、导致暴露真实宽带 IP 仍获 91 分 A 级的严重评分倒挂：对齐双视角下的全量网络/协议/区域暴露核验，并在「防追踪」视角补齐「防指纹护盾与无状态留痕隔离 (`fp`)」计分项（识别跨站固定硬件指纹、局域网主机候选暴露及清除本地存储后的 ETag 缓存复活，同时保持「伪装自检」视角下常规浏览器回访零误判）。

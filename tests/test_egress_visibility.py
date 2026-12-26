@@ -52,6 +52,7 @@ class PurityTests(OfflineTests):
             "ipinfo": (), "ipleak": (), "freeipapi": ("proxy",),
         }
         self.sources = {key: self.mock(intel, f"_src_{key}", return_value=None) for key in self.flags}
+        self.bgp = self.mock(intel, "_fetch_bgp_origin", return_value=None)
         self.rdap = self.mock(intel, "_fetch_rdap_ip", return_value=None)
         self.shodan = self.mock(intel, "_fetch_shodan", return_value=None)
         self.sfs = self.mock(intel, "_fetch_sfs", return_value=None)
@@ -182,7 +183,104 @@ class PurityTests(OfflineTests):
         self.assertTrue(any("挂靠" in r or "租赁" in r for r in lease["reasons"]))
 
 
+    def test_bgp_origin_beats_a_tied_or_wrong_database_asn(self):
+        for key, asn in (("ipquery", 64501), ("ipinfo", 64501), ("ipapi", 64502), ("iplocate", 64502)):
+            self.sources[key].return_value = {"id": key, "name": key, "country": "CN", "asn": asn, "org": f"org{asn}", "prefix": "9.0.0.0/8"}
+        self.bgp.return_value = {"asns": [64502], "prefix": PREFIX}
+        result, _, _ = self.inspect()
+        consensus = result["consensus"]
+        self.assertEqual((consensus["asn"], consensus["prefix"], consensus["org"]), (64502, PREFIX, "org64502"))
+        self.asn.assert_called_with(64502, PREFIX)
+        self.bgp.return_value = None  # 无 BGP 观测时按来源权重取多数
+        result, _, _ = self.inspect()
+        self.assertEqual(result["consensus"]["asn"], 64501)
+
+    def test_location_is_a_weighted_consistent_pair_and_shodan_names_are_not_ptr(self):
+        for key, city, region, tz in (
+            ("ipquery", "San Jose", "R1", "America/Los_Angeles"),
+            ("ipinfo", "Salinas", "R2", "America/Los_Angeles"),
+            ("ipleak", None, None, "America/Chicago"),
+        ):
+            self.sources[key].return_value = {"id": key, "name": key, "country": "US", "city": city, "region": region, "tz": tz}
+        self.shodan.return_value = {"unseen": False, "ports": [], "tags": [], "vulns": [], "hostnames": ["vps1.hosting.example"]}
+        result, _, _ = self.inspect()
+        consensus = result["consensus"]
+        self.assertEqual((consensus["city"], consensus["region"], consensus["timezone"]), ("Salinas", "R2", "America/Los_Angeles"))
+        self.assertIsNone(consensus["hostname"])
+        self.assertEqual(result["votes"]["hosting"]["of"], 0)
+
+    def test_geo_only_source_votes_on_country_but_never_as_a_clean_flag(self):
+        self.sources["ipapiis"].return_value = {"id": "ipapiis", "name": "ipapi.is", "geoOnly": True, "country": "US", "flags": {}}
+        result, _, evidence = self.inspect()
+        self.assertEqual(result["consensus"]["country"], "US")
+        self.assertEqual(evidence["ipapiis"]["status"], "observed")
+        self.assertEqual(result["votes"]["hosting"]["of"], 0)
+
+
 class SourceSchemaTests(OfflineTests):
+    def test_ipapiis_keyless_and_keyed_shapes(self):
+        flat = {"ip": VISITOR, "company": "Example ISP", "asn": "AS64500 Example", "city": "X", "country": "United States", "timezone": "America/New_York"}
+        get = self.mock(intel, "_http_json", return_value=flat)
+        with patch.dict(intel.os.environ, {"WHOPROBE_IPAPIIS_KEY": ""}):
+            src = intel._src_ipapiis(VISITOR)
+            self.assertNotIn("key=", get.call_args.args[0])
+        self.assertEqual((src["country"], src["asn"], src["org"], src["geoOnly"]), ("US", 64500, "Example ISP", True))
+        get.return_value = {"ip": VISITOR, "is_datacenter": True, "location": {"country_code": "DE"},
+                            "company": {"name": "C", "type": "hosting"}, "asn": {"asn": 64501, "type": "hosting"}}
+        with patch.dict(intel.os.environ, {"WHOPROBE_IPAPIIS_KEY": "k&1"}):
+            src = intel._src_ipapiis(VISITOR)
+            self.assertTrue(get.call_args.args[0].endswith("&key=k%261"))
+        self.assertEqual((src["country"], src["type"], src["flags"]["hosting"]), ("DE", "hosting", True))
+        self.assertNotIn("geoOnly", src)
+
+    def test_country_names_and_registry_aliases(self):
+        for name, code in (("United States", "US"), ("Hong Kong", "HK"), ("Türkiye", "TR"), ("Turkey", "TR"),
+                           ("Bosnia and Herzegovina", "BA"), ("Vietnam", "VN"), ("Atlantis", None), (None, None)):
+            self.assertEqual(intel._cc_from_name(name), code, name)
+        for raw, rir in (("whois.ripe.net", "RIPE"), ("RIPE NCC", "RIPE"), ("whois.registro.br", "LACNIC"),
+                         ("whois.nic.ad.jp", "APNIC"), ("whois.arin.net", "ARIN"), ("", None)):
+            self.assertEqual(intel._rir_name(raw), rir, raw)
+
+    def test_ambiguous_multi_zone_reply_is_not_a_timezone(self):
+        get = self.mock(intel, "_http_json", return_value={"countryCode": "US", "timeZones": ["America/Adak", "America/Boise"]})
+        self.assertIsNone(intel._src_freeipapi(VISITOR)["tz"])
+        get.return_value = {"countryCode": "JP", "timeZones": ["Asia/Tokyo"]}
+        self.assertEqual(intel._src_freeipapi(VISITOR)["tz"], "Asia/Tokyo")
+
+    def test_rdap_falls_back_when_primary_is_unavailable(self):
+        get = self.mock(intel, "_http_json", side_effect=[ValueError("html"), {"port43": "whois.ripe.net", "country": "RU"}])
+        self.assertEqual(intel._fetch_rdap_ip(VISITOR)["rir"], "RIPE")
+        self.assertEqual([c.args[0].split("/")[2] for c in get.call_args_list], ["rdap.arin.net", "rdap.org"])
+
+    def test_rate_limited_source_cools_down(self):
+        self.mock(intel, "_SOURCE_COOLDOWN", new={})
+        calls = []
+
+        def limited(ip):
+            calls.append(ip)
+            raise urllib.error.HTTPError("https://example.test", 429, "limit", {"Retry-After": "60"}, None)
+
+        with self.assertRaises(urllib.error.HTTPError):
+            intel._query_source("x", limited, VISITOR)
+        self.assertIsNone(intel._query_source("x", limited, VISITOR))
+        self.assertEqual(len(calls), 1)
+
+    def test_rpki_invalid_variants(self):
+        self.mock(intel, "_INTEL_POOL", new=_ImmediateExecutor())
+        for status, expected in (("invalid_asn", "invalid"), ("invalid_length", "invalid"), ("valid", "valid"), ("unknown", "unknown")):
+            self.mock(intel, "ASN_CACHE", new=intel.SimpleTTLCache())
+            self.mock(intel, "_http_json", side_effect=lambda url, *_, **__: {"data": {"status": status}} if "rpki" in url else {})
+            self.assertEqual(intel.fetch_asn_profile(64500, PREFIX)["rpki"], expected)
+
+    def test_name_patterns_do_not_match_inside_words(self):
+        host = next(p for c, p, _ in intel.ASN_KEYWORDS if c == "hosting")
+        for name in ("COLOMBIA TELECOMUNICACIONES S.A.", "Dmitry Net"):
+            self.assertIsNone(host.search(name), name)
+        for name in ("Beltelecom Belarus", "LeaseWeb Netherlands B.V.", "Release Media"):
+            self.assertIsNone(intel.BROKER_RE.search(name), name)
+        for name in ("IPXO", "Larus Limited", "IP Lease Ltd"):
+            self.assertIsNotNone(intel.BROKER_RE.search(name), name)
+
     def test_missing_threat_fields_and_empty_cidr_body_are_not_denials(self):
         get = self.mock(intel, "_http_json", return_value={})
         self.assertIsNone(intel._fetch_sfs(VISITOR))

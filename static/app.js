@@ -646,15 +646,15 @@
     return wgpu.description ? (cleanGpuName(wgpu.description) || wgpu.description) : [v, arch].filter(Boolean).join(" ");
   }
 
-  const DC_ASN = new Set([13335, 209242, 16509, 14618, 15169, 396982, 19527, 8075, 8068, 14061, 63949, 20473, 16276, 24940, 31898, 45102, 37963, 132203, 45090, 9009, 60068, 212238, 51167, 136907, 55990, 906, 25820, 35916, 54600, 40065, 36352, 53667, 46562, 8100, 62904, 21859, 199524, 202422, 12876, 197540, 47583, 141995, 35913, 32613, 26496, 46606, 398101, 30633, 64267, 201814, 22612, 7979, 10439, 400328, 49981, 61317]);
-  const DC_RE = /amazon|\baws\b|google cloud|google llc|microsoft|azure|digitalocean|linode|akamai|vultr|choopa|\bovh|hetzner|oracle|alibaba|aliyun|tencent|huawei cloud|contabo|leaseweb|m247|datacamp|cdn77|g-?core|hostinger|hosting|\bhost|server|cloud|data ?cent|colo|\bvps\b|dedicated|ionos|scaleway|kamatera|racknerd|frantech|psychz|quadranet|zenlayer|dmit|bandwagon|it7|cloudflare|fastly|packet|equinix|cogent|mullvad|proton|nordvpn|expressvpn|surfshark/i;
+  const DC_ASN = new Set([13335, 209242, 16509, 14618, 15169, 396982, 19527, 8075, 8068, 14061, 63949, 20473, 16276, 24940, 31898, 45102, 37963, 132203, 45090, 9009, 60068, 212238, 51167, 136907, 55990, 906, 25820, 35916, 54600, 40065, 36352, 53667, 46562, 62904, 21859, 199524, 202422, 12876, 197540, 47583, 141995, 35913, 32613, 26496, 46606, 398101, 30633, 64267, 201814, 22612, 7979, 10439, 400328, 49981, 61317]);
+  const DC_RE = /amazon|\baws\b|google cloud|google llc|microsoft|azure|digitalocean|linode|akamai|vultr|choopa|\bovh|hetzner|oracle|alibaba|aliyun|tencent|huawei cloud|contabo|leaseweb|m247|datacamp|cdn77|g-?core|hostinger|hosting|\bhost|server|cloud|data ?cent|\bcolo\b|colocation|colocrossing|\bvps\b|dedicated|ionos|scaleway|kamatera|racknerd|frantech|psychz|quadranet|zenlayer|\bdmit\b|bandwagon|\bit7|cloudflare|fastly|\bpacket\b|packetfabric|equinix|cogent|mullvad|proton|nordvpn|expressvpn|surfshark/i;
   function isDataCenterIp(geo) {
     if (!geo) return false;
     const asnNum = parseInt(String(geo.asn || "").replace(/^AS/i, ""), 10);
     const hay = [geo.isp, geo.org, geo.asFull, geo.asName, geo.ptr].filter(Boolean).join(" ");
     return !!(geo.hosting || geo.hostingInferred || (asnNum && DC_ASN.has(asnNum)) || DC_RE.test(hay));
   }
-  const MOBILE_RE = /\b5gc\b|\b5g\b|\b4g\b|\blte\b|cellular|mobile|mobility|wireless|cmnet|cmiot|chinamobile|china mobile|unicom mobile|t-mobile|verizon wireless|at&t mobility|docomo|kddi|vodafone/i;
+  const MOBILE_RE = /\b5gc\b|\b5g\b|\b4g\b|\blte\b|cellular|mobile|mobility|wireless|cmnet|cmiot|chinamobile|china mobile|unicom mobile|t-mobile|verizon wireless|at&t mobility/i;
   function isMobileIp(geo) {
     if (!geo) return false;
     const hay = [geo.isp, geo.org, geo.asFull, geo.asName, geo.ptr].filter(Boolean).join(" ");

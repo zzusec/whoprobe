@@ -118,6 +118,15 @@ sudo systemctl enable --now who-probe
 sudo systemctl status who-probe
 ```
 
+可选：为情报源配置 API Key（环境变量）。ipapi.is 不带 Key 时每 IP 每日仅 30 次，且只返回定位与 ASN。
+
+```bash
+sudo systemctl edit who-probe
+# [Service]
+# Environment=WHOPROBE_IPAPIIS_KEY=...
+# Environment=WHOPROBE_IPLOCATE_KEY=...
+```
+
 ### 3. 配置 Nginx 反向代理
 
 参考 [`deploy/nginx-example.conf`](./deploy/nginx-example.conf) 配置子路径 `/who/` 或独立域名，测试并重载：

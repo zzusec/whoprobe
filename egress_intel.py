@@ -25,6 +25,7 @@ import threading
 import time
 import urllib.error
 import urllib.parse
+import unicodedata
 import urllib.request
 from collections import Counter
 from copy import deepcopy
@@ -88,15 +89,15 @@ KNOWN_ASN_LISTS: dict[str, list[int]] = {
         36351, 45102, 37963, 132203, 45090, 136907, 55990, 135377, 59019,
         14061, 63949, 20473, 16276, 24940, 213230, 51167, 40021, 12876,
         60781, 28753, 30633, 59253, 7203, 395954, 9009, 60068, 212238,
-        40676, 8100, 36352, 53667, 25820, 906, 199524, 202422, 36007,
+        40676, 36352, 53667, 25820, 906, 199524, 202422, 36007,
         63473, 35916, 62240, 21859, 54600, 35908, 46844, 54290, 47583,
         8560, 6724, 31034, 202053, 54825, 3258, 35913, 397423, 62904,
         46606, 26496, 32244, 22612, 19318, 32613, 13213, 29802, 33387,
-        138997, 141995, 55933, 20278, 397373, 49505, 207990, 44477,
-        203020, 210644, 50673, 48282, 58061, 211252, 31173, 39351,
+        138997, 141995, 55933, 20278, 397373, 49505, 207990,
+        203020, 210644, 50673, 48282, 58061, 211252, 39351, 33438,
         9370, 2635, 7506, 38001,
     ],
-    "cdn": [13335, 209242, 20940, 16625, 54113, 22822, 33438, 15169, 32934, 2906, 16550, 60626],
+    "cdn": [13335, 209242, 20940, 16625, 54113, 22822, 15169, 32934, 2906, 16550, 60626],
     "transit": [
         174, 3356, 3549, 1299, 2914, 6453, 6762, 3257, 6939, 4637, 3491,
         1239, 6461, 5511, 9002, 4826, 58453, 4809, 23764, 10099, 9929,
@@ -137,7 +138,7 @@ ASN_CLASS_LABELS = {
 
 ASN_KEYWORDS: list[tuple[str, re.Pattern[str], float]] = [
     ("cdn", re.compile(r"\b(cdn|akamai|cloudflare|fastly|edgecast|limelight|bunnycdn|content delivery)\b", re.I), 1.5),
-    ("hosting", re.compile(r"(hosting|\bhost\b|server|datacent(er|re)|data cent(er|re)|\bidc\b|cloud|\bvps\b|colo(cation)?|dedicated|compute|virtual|\bovh|hetzner|leaseweb|contabo|digitalocean|linode|vultr|choopa|amazon|\baws\b|azure|alibaba|aliyun|tencent|oracle|softlayer|rackspace|\bm247|datacamp|cdn77|psychz|quadranet|colocrossing|frantech|buyvm|krypt|sharktech|hostwinds|ionos|scaleway|upcloud|kamatera|g-?core|zenlayer|clouvider|dmit|xtom|racknerd|hostinger|\bvpn\b|proxy)", re.I), 1.4),
+    ("hosting", re.compile(r"(hosting|\bhost\b|server|datacent(er|re)|data cent(er|re)|\bidc\b|cloud|\bvps\b|\bcolo\b|colocation|dedicated|\bcompute\b|virtual|\bovh|hetzner|leaseweb|contabo|digitalocean|linode|vultr|choopa|amazon|\baws\b|azure|alibaba|aliyun|tencent|oracle|softlayer|rackspace|\bm247|datacamp|cdn77|psychz|quadranet|colocrossing|frantech|buyvm|krypt|sharktech|hostwinds|ionos|scaleway|upcloud|kamatera|g-?core|zenlayer|clouvider|\bdmit\b|xtom|racknerd|hostinger|\bvpn\b|proxy)", re.I), 1.4),
     ("transit", re.compile(r"(backbone|transit|\bcarrier\b|cogent|lumen|level ?3|arelion|telia|\bgtt\b|zayo|tata comm|sparkle|pccw global|hurricane electric|ntt (america|global)|global crossing|\bretn\b)", re.I), 1.6),
     ("mobile", re.compile(r"(mobile|wireless|cellular|\blte\b|\b5g\b|\bgsm\b|mobil\b|movil)", re.I), 1.2),
     ("education", re.compile(r"(universit|college|school|academ|education|research|\bedu\b|cernet|institute|\bnren\b)", re.I), 1.6),
@@ -156,7 +157,7 @@ PDB_TYPE_MAP: dict[str, tuple[str, float]] = {
 }
 
 BROKER_RE = re.compile(
-    r"(ipxo|interlir|heficed|ipbroker|internet utilities|logicweb|ip-?volume|ipv4\s*\.\s*global|ipv4 ?(mall|market|depot|borrower)|\bborrower,?\s+llc\b|abuseradar|cloud innovation|larus|netutils|packetfabric|unitas global|hilco|cogent.*sub|lease)",
+    r"(ipxo|interlir|heficed|ipbroker|internet utilities|logicweb|ip-?volume|ipv4\s*\.\s*global|ipv4 ?(mall|market|depot|borrower)|\bborrower,?\s+llc\b|abuseradar|cloud innovation|\blarus\b|netutils|packetfabric|unitas global|\bhilco\b|cogent.*sub|\b(ip|ipv4|address|subnet)[ -]?leas(e|ing)\b|\bleas(e|ing)[ -]?ip)",
     re.I,
 )
 
@@ -284,6 +285,79 @@ def _cc(val: Any) -> str | None:
     return s if len(s) == 2 and s.isalpha() else None
 
 
+# ISO 3166-1 英文短名（源自 Unicode CLDR）。部分免费接口只给国家全名，认不出的一律视为缺失。
+_COUNTRY_NAMES = (
+    "AD:Andorra|AE:United Arab Emirates|AF:Afghanistan|AG:Antigua & Barbuda|AI:Anguilla|AL:Albania|AM:Armenia|"
+    "AO:Angola|AQ:Antarctica|AR:Argentina|AS:American Samoa|AT:Austria|AU:Australia|AW:Aruba|AX:Åland Islands|"
+    "AZ:Azerbaijan|BA:Bosnia & Herzegovina|BB:Barbados|BD:Bangladesh|BE:Belgium|BF:Burkina Faso|BG:Bulgaria|"
+    "BH:Bahrain|BI:Burundi|BJ:Benin|BL:St. Barthélemy|BM:Bermuda|BN:Brunei|BO:Bolivia|BQ:Caribbean Netherlands|"
+    "BR:Brazil|BS:Bahamas|BT:Bhutan|BV:Bouvet Island|BW:Botswana|BY:Belarus|BZ:Belize|CA:Canada|"
+    "CC:Cocos (Keeling) Islands|CD:Congo - Kinshasa|CF:Central African Republic|CG:Congo - Brazzaville|"
+    "CH:Switzerland|CI:Côte d’Ivoire|CK:Cook Islands|CL:Chile|CM:Cameroon|CN:China|CO:Colombia|CR:Costa Rica|"
+    "CU:Cuba|CV:Cape Verde|CW:Curaçao|CX:Christmas Island|CY:Cyprus|CZ:Czechia|DE:Germany|DJ:Djibouti|DK:Denmark|"
+    "DM:Dominica|DO:Dominican Republic|DZ:Algeria|EC:Ecuador|EE:Estonia|EG:Egypt|EH:Western Sahara|ER:Eritrea|"
+    "ES:Spain|ET:Ethiopia|FI:Finland|FJ:Fiji|FK:Falkland Islands|FM:Micronesia|FO:Faroe Islands|FR:France|"
+    "GA:Gabon|GB:United Kingdom|GD:Grenada|GE:Georgia|GF:French Guiana|GG:Guernsey|GH:Ghana|GI:Gibraltar|"
+    "GL:Greenland|GM:Gambia|GN:Guinea|GP:Guadeloupe|GQ:Equatorial Guinea|GR:Greece|"
+    "GS:South Georgia & South Sandwich Islands|GT:Guatemala|GU:Guam|GW:Guinea-Bissau|GY:Guyana|"
+    "HK:Hong Kong SAR China|HM:Heard & McDonald Islands|HN:Honduras|HR:Croatia|HT:Haiti|HU:Hungary|ID:Indonesia|"
+    "IE:Ireland|IL:Israel|IM:Isle of Man|IN:India|IO:British Indian Ocean Territory|IQ:Iraq|IR:Iran|IS:Iceland|"
+    "IT:Italy|JE:Jersey|JM:Jamaica|JO:Jordan|JP:Japan|KE:Kenya|KG:Kyrgyzstan|KH:Cambodia|KI:Kiribati|KM:Comoros|"
+    "KN:St. Kitts & Nevis|KP:North Korea|KR:South Korea|KW:Kuwait|KY:Cayman Islands|KZ:Kazakhstan|LA:Laos|"
+    "LB:Lebanon|LC:St. Lucia|LI:Liechtenstein|LK:Sri Lanka|LR:Liberia|LS:Lesotho|LT:Lithuania|LU:Luxembourg|"
+    "LV:Latvia|LY:Libya|MA:Morocco|MC:Monaco|MD:Moldova|ME:Montenegro|MF:St. Martin|MG:Madagascar|"
+    "MH:Marshall Islands|MK:North Macedonia|ML:Mali|MM:Myanmar (Burma)|MN:Mongolia|MO:Macao SAR China|"
+    "MP:Northern Mariana Islands|MQ:Martinique|MR:Mauritania|MS:Montserrat|MT:Malta|MU:Mauritius|MV:Maldives|"
+    "MW:Malawi|MX:Mexico|MY:Malaysia|MZ:Mozambique|NA:Namibia|NC:New Caledonia|NE:Niger|NF:Norfolk Island|"
+    "NG:Nigeria|NI:Nicaragua|NL:Netherlands|NO:Norway|NP:Nepal|NR:Nauru|NU:Niue|NZ:New Zealand|OM:Oman|PA:Panama|"
+    "PE:Peru|PF:French Polynesia|PG:Papua New Guinea|PH:Philippines|PK:Pakistan|PL:Poland|"
+    "PM:St. Pierre & Miquelon|PN:Pitcairn Islands|PR:Puerto Rico|PS:Palestinian Territories|PT:Portugal|PW:Palau|"
+    "PY:Paraguay|QA:Qatar|RE:Réunion|RO:Romania|RS:Serbia|RU:Russia|RW:Rwanda|SA:Saudi Arabia|SB:Solomon Islands|"
+    "SC:Seychelles|SD:Sudan|SE:Sweden|SG:Singapore|SH:St. Helena|SI:Slovenia|SJ:Svalbard & Jan Mayen|SK:Slovakia|"
+    "SL:Sierra Leone|SM:San Marino|SN:Senegal|SO:Somalia|SR:Suriname|SS:South Sudan|ST:São Tomé & Príncipe|"
+    "SV:El Salvador|SX:Sint Maarten|SY:Syria|SZ:Eswatini|TC:Turks & Caicos Islands|TD:Chad|"
+    "TF:French Southern Territories|TG:Togo|TH:Thailand|TJ:Tajikistan|TK:Tokelau|TL:Timor-Leste|TM:Turkmenistan|"
+    "TN:Tunisia|TO:Tonga|TR:Türkiye|TT:Trinidad & Tobago|TV:Tuvalu|TW:Taiwan|TZ:Tanzania|UA:Ukraine|UG:Uganda|"
+    "UM:U.S. Outlying Islands|US:United States|UY:Uruguay|UZ:Uzbekistan|VA:Vatican City|"
+    "VC:St. Vincent & Grenadines|VE:Venezuela|VG:British Virgin Islands|VI:U.S. Virgin Islands|VN:Vietnam|"
+    "VU:Vanuatu|WF:Wallis & Futuna|WS:Samoa|XK:Kosovo|YE:Yemen|YT:Mayotte|ZA:South Africa|ZM:Zambia|ZW:Zimbabwe"
+)
+_COUNTRY_ALIASES = {
+    "hong kong": "HK", "macao": "MO", "macau": "MO", "turkey": "TR", "myanmar": "MM", "czech republic": "CZ",
+    "ivory coast": "CI", "cote d ivoire": "CI", "viet nam": "VN", "russian federation": "RU", "palestine": "PS",
+    "republic of korea": "KR", "korea": "KR", "the netherlands": "NL", "republic of the congo": "CG",
+    "democratic republic of the congo": "CD", "dr congo": "CD", "united states of america": "US",
+    "cabo verde": "CV", "swaziland": "SZ", "macedonia": "MK", "republic of moldova": "MD", "vatican": "VA",
+    "the bahamas": "BS", "the gambia": "GM", "aland": "AX",
+}
+
+
+def _name_key(val: str) -> str:
+    ascii_s = unicodedata.normalize("NFKD", val.replace("&", " and ")).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z]+", " ", ascii_s).split())
+
+
+_COUNTRY_BY_NAME = {_name_key(n): c for c, n in (item.split(":", 1) for item in _COUNTRY_NAMES.split("|"))}
+_COUNTRY_BY_NAME.update(_COUNTRY_ALIASES)
+
+
+def _cc_from_name(val: Any) -> str | None:
+    return _cc(val) or (_COUNTRY_BY_NAME.get(_name_key(val)) if isinstance(val, str) else None)
+
+
+def _rir_name(val: Any) -> str | None:
+    """统一 RIR 写法：port43 会给国家级注册局 (NIR)，ip.guide 会给 "RIPE NCC"；直接比字符串会误报跨区租赁。"""
+    s = str(val or "").strip().lower()
+    for rir, keys in (
+        ("RIPE", ("ripe",)), ("ARIN", ("arin", "rwhois")), ("AFRINIC", ("afrinic",)),
+        ("LACNIC", ("lacnic", "registro.br", "nic.mx", "nic.ar", "nic.cl")),
+        ("APNIC", ("apnic", "nic.ad.jp", "jpnic", "krnic", "kisa", "cnnic", "twnic", "idnic", "irinn", "vnnic")),
+    ):
+        if any(k in s for k in keys):
+            return rir
+    return None
+
+
 def _asn_num(val: Any) -> int | None:
     if isinstance(val, int) and val > 0:
         return val
@@ -293,6 +367,23 @@ def _asn_num(val: Any) -> int | None:
             n = int(m.group(1))
             return n if n > 0 else None
     return None
+
+
+_SOURCE_COOLDOWN: dict[str, float] = {}
+
+
+def _query_source(source_id: str, fn: Any, ip: str) -> dict[str, Any] | None:
+    """上游返回 429 后暂停请求该源；继续重试只会延长封禁，并白占线程。"""
+    if time.monotonic() < _SOURCE_COOLDOWN.get(source_id, 0.0):
+        return None
+    try:
+        return fn(ip)
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            raw = (e.headers.get("Retry-After") or e.headers.get("X-Ttl") or "") if e.headers else ""
+            wait = min(86400, max(5, int(raw))) if raw.isdigit() else 3600
+            _SOURCE_COOLDOWN[source_id] = time.monotonic() + wait
+        raise
 
 
 def _bool_or_none(val: Any) -> bool | None:
@@ -330,9 +421,26 @@ def classify_ptr_hostname(hostname: str | None) -> dict[str, Any]:
 
 
 def _src_ipapiis(ip: str) -> dict[str, Any]:
-    d = _http_json(f"https://api.ipapi.is/?q={urllib.parse.quote(ip)}", timeout=4.0)
+    key = os.environ.get("WHOPROBE_IPAPIIS_KEY", "").strip()
+    auth = f"&key={urllib.parse.quote(key, safe='')}" if key else ""
+    d = _http_json(f"https://api.ipapi.is/?q={urllib.parse.quote(ip)}{auth}", timeout=4.0)
     if d.get("error") or not d.get("ip"):
-        raise ValueError(str(d.get("error") or "invalid"))
+        raise ValueError("ipapi.is unavailable")
+    if "is_datacenter" not in d:
+        # 无 Key 时只返回扁平的定位与归属文本，没有任何匿名/机房标记，不能当作「未命中」。
+        as_text = str(d.get("asn") or "")
+        return {
+            "id": "ipapiis",
+            "name": "ipapi.is",
+            "geoOnly": True,
+            "country": _cc_from_name(d.get("country")),
+            "region": d.get("region"),
+            "city": d.get("city"),
+            "tz": d.get("timezone"),
+            "asn": _asn_num(as_text),
+            "org": d.get("company") if isinstance(d.get("company"), str) else (re.sub(r"^AS\d+\s*", "", as_text) or None),
+            "flags": {},
+        }
     comp = d.get("company") if isinstance(d.get("company"), dict) else {}
     asn_obj = d.get("asn") if isinstance(d.get("asn"), dict) else {}
     loc = d.get("location") if isinstance(d.get("location"), dict) else {}
@@ -353,7 +461,7 @@ def _src_ipapiis(ip: str) -> dict[str, Any]:
     return {
         "id": "ipapiis",
         "name": "ipapi.is",
-        "country": _cc(loc.get("country_code") or d.get("country")),
+        "country": _cc(loc.get("country_code")) or _cc_from_name(loc.get("country")),
         "region": loc.get("state") or d.get("region"),
         "city": loc.get("city") or d.get("city"),
         "tz": loc.get("timezone") or d.get("timezone"),
@@ -404,7 +512,9 @@ def _src_ipquery(ip: str) -> dict[str, Any]:
 
 
 def _src_iplocate(ip: str) -> dict[str, Any]:
-    d = _http_json(f"https://www.iplocate.io/api/lookup/{urllib.parse.quote(ip)}", timeout=4.0)
+    key = os.environ.get("WHOPROBE_IPLOCATE_KEY", "").strip()
+    auth = f"?apikey={urllib.parse.quote(key, safe='')}" if key else ""
+    d = _http_json(f"https://www.iplocate.io/api/lookup/{urllib.parse.quote(ip)}{auth}", timeout=4.0)
     if d.get("error"):
         raise ValueError(str(d.get("error")))
     p = d.get("privacy") if isinstance(d.get("privacy"), dict) else {}
@@ -548,7 +658,7 @@ def _src_freeipapi(ip: str) -> dict[str, Any]:
         "country": _cc(d.get("countryCode")),
         "region": d.get("regionName"),
         "city": d.get("cityName"),
-        "tz": tzs[0] if tzs else None,
+        "tz": tzs[0] if len(tzs) == 1 else None,  # 返回的是该国全部时区，多于一个就无法定位
         "asn": _asn_num(d.get("asn")),
         "org": d.get("asnOrganization"),
         "flags": {"proxy": _bool_or_none(d.get("isProxy"))},
@@ -560,13 +670,51 @@ def _src_freeipapi(ip: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _fetch_bgp_origin(ip: str) -> dict[str, Any] | None:
+    """RIPE RIS 实际观测到的宣告前缀与起源 ASN（MOAS 时有多个）；优先于各 GeoIP 库的静态 ASN 字段。"""
+    try:
+        d = _http_json(f"https://stat.ripe.net/data/network-info/data.json?resource={urllib.parse.quote(ip)}&sourceapp=whoprobe", timeout=2.5)
+        data = d.get("data") if isinstance(d.get("data"), dict) else {}
+        asns = [n for a in (data.get("asns") or []) if (n := _asn_num(a))]
+        return {"asns": asns, "prefix": data["prefix"]} if asns and data.get("prefix") else None
+    except Exception:
+        return None
+
+
+def _weighted_top(items: list[tuple[Any, float]]) -> Any:
+    """加权多数；同票时取先出现者，保证结果可复现。"""
+    tally: dict[Any, float] = {}
+    for val, w in items:
+        tally[val] = tally.get(val, 0.0) + w
+    return max(tally, key=lambda k: round(tally[k], 6)) if tally else None
+
+
+def _geo_weight(source: dict[str, Any], default: float = 0.6) -> float:
+    return float(SOURCE_WEIGHTS.get(source["id"], {}).get("geo") or default)
+
+
+def _primary_route(sources: list[dict[str, Any]], bgp: dict[str, Any] | None) -> tuple[int | None, str | None]:
+    votes = [(s["asn"], _geo_weight(s)) for s in sources if isinstance(s.get("asn"), int)]
+    if bgp:
+        origins = bgp["asns"]
+        return _weighted_top([v for v in votes if v[0] in origins]) or origins[0], bgp["prefix"]
+    asn = _weighted_top(votes)
+    prefix = next((s["prefix"] for s in sources if s.get("prefix") and s.get("asn") == asn), None)
+    return asn, prefix
+
+
+def _rdap_json(path: str, timeout: float) -> Any:
+    """ARIN 引导端点会重定向到所属 RIR；rdap.org 对连续请求限流，仅作备用。"""
+    headers = {"Accept": "application/rdap+json"}
+    try:
+        return _http_json(f"https://rdap.arin.net/registry/{path}", timeout, headers)
+    except Exception:
+        return _http_json(f"https://rdap.org/{path}", timeout, headers)
+
+
 def _fetch_rdap_ip(ip: str) -> dict[str, Any] | None:
     try:
-        d = _http_json(
-            f"https://rdap.org/ip/{urllib.parse.quote(ip)}",
-            timeout=4.5,
-            headers={"Accept": "application/rdap+json"},
-        )
+        d = _rdap_json(f"ip/{urllib.parse.quote(ip)}", 4.5)
         events = {e.get("eventAction"): e.get("eventDate") for e in (d.get("events") or []) if isinstance(e, dict)}
         flat: list[dict[str, Any]] = []
 
@@ -602,8 +750,7 @@ def _fetch_rdap_ip(ip: str) -> dict[str, Any] | None:
             ln = cidrs[0].get("length")
             if p and ln is not None:
                 cidr_str = f"{p}/{ln}"
-        port43 = str(d.get("port43") or "")
-        rir = re.sub(r"^whois\.|\.(net|org)$", "", port43, flags=re.I).upper() or None
+        rir = _rir_name(d.get("port43"))
         status_val = d.get("type") or ", ".join(d.get("status") or [])
         return {
             "regCountry": _cc(d.get("country")),
@@ -1302,12 +1449,7 @@ def fetch_asn_profile(asn: int, prefix: str | None = None) -> dict[str, Any]:
     tasks: dict[str, concurrent.futures.Future[Any]] = {
         "overview": _INTEL_POOL.submit(_ripe, "as-overview", {"resource": f"AS{asn}"}, 1.8),
         "pdb": _INTEL_POOL.submit(_http_json, f"https://www.peeringdb.com/api/net?asn={asn}", 1.8),
-        "rdap": _INTEL_POOL.submit(
-            _http_json,
-            f"https://rdap.org/autnum/{asn}",
-            1.9,
-            {"Accept": "application/rdap+json"},
-        ),
+        "rdap": _INTEL_POOL.submit(_rdap_json, f"autnum/{asn}", 1.9),
         "guide": _INTEL_POOL.submit(_http_json, f"https://ip.guide/AS{asn}", 1.9),
         "ann": _INTEL_POOL.submit(_ripe, "announced-prefixes", {"resource": f"AS{asn}"}, 1.9),
     }
@@ -1351,8 +1493,7 @@ def fetch_asn_profile(asn: int, prefix: str | None = None) -> dict[str, Any]:
         profile["regDate"] = evs.get("registration")
         profile["asCountry"] = _cc(rdap_as.get("country"))
         profile["rdapName"] = rdap_as.get("name")
-        port43 = str(rdap_as.get("port43") or "")
-        profile["asRir"] = re.sub(r"^whois\.|\.(net|org)$", "", port43, flags=re.I).upper() or None
+        profile["asRir"] = _rir_name(rdap_as.get("port43"))
 
     routes: list[str] = []
     gd = _done_val("guide")
@@ -1363,7 +1504,7 @@ def fetch_asn_profile(asn: int, prefix: str | None = None) -> dict[str, Any]:
         if not profile.get("asCountry"):
             profile["asCountry"] = _cc(gd.get("country"))
         if not profile.get("asRir"):
-            profile["asRir"] = str(gd.get("rir") or "").upper() or None
+            profile["asRir"] = _rir_name(gd.get("rir"))
 
     if not routes:
         ann_raw = _done_val("ann")
@@ -1384,7 +1525,11 @@ def fetch_asn_profile(asn: int, prefix: str | None = None) -> dict[str, Any]:
     rp_raw = _done_val("rpki")
     if isinstance(rp_raw, dict):
         rp = rp_raw.get("data") or {}
-        profile["rpki"] = rp.get("status")
+        # RIPEstat 的无效状态是 invalid_asn / invalid_length，下游统一按 invalid 判定。
+        status = str(rp.get("status") or "")
+        profile["rpki"] = "invalid" if status.startswith("invalid") else status or None
+        if status.startswith("invalid_"):
+            profile["rpkiReason"] = status[len("invalid_"):]
 
     # 统一输出前端可直接消费的标准字段别名
     pdb_obj = profile.get("pdb") if isinstance(profile.get("pdb"), dict) else {}
@@ -1826,7 +1971,8 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
     ]
     sources: list[dict[str, Any]] = []
 
-    f_srcs = [_INTEL_POOL.submit(fn, norm_ip) for _, _, fn, _ in source_specs]
+    f_srcs = [_INTEL_POOL.submit(_query_source, sid, fn, norm_ip) for sid, _, fn, _ in source_specs]
+    f_bgp = _INTEL_POOL.submit(_fetch_bgp_origin, norm_ip)
     f_rdap = _INTEL_POOL.submit(_fetch_rdap_ip, norm_ip)
     f_shodan = _INTEL_POOL.submit(_fetch_shodan, norm_ip)
     f_sfs = _INTEL_POOL.submit(_fetch_sfs, norm_ip)
@@ -1837,7 +1983,7 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
     f_raw443 = _INTEL_POOL.submit(_probe_raw_tls_443, norm_ip) if enable_active_443 else None
     f_ports = _INTEL_POOL.submit(probe_exit_ports, norm_ip) if enable_port_scan else None
 
-    all_s1 = [*f_srcs, f_rdap, f_shodan, f_sfs, f_otx, f_tor, *f_dnsbls, *f_cidrs]
+    all_s1 = [*f_srcs, f_bgp, f_rdap, f_shodan, f_sfs, f_otx, f_tor, *f_dnsbls, *f_cidrs]
     if f_raw443 is not None:
         all_s1.append(f_raw443)
     if f_ports is not None:
@@ -1905,15 +2051,21 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
     ranked_countries = sorted(country_weights.items(), key=lambda x: x[1], reverse=True)
     consensus_country = ranked_countries[0][0] if ranked_countries else None
     country_support = round(ranked_countries[0][1] / total_geo_w, 2) if ranked_countries else 1.0
-    consensus_city = next((it["city"] for it in family_best.values() if it["country"] == consensus_country and it.get("city")), None)
-    consensus_region = next((it["region"] for it in family_best.values() if it["country"] == consensus_country and it.get("region")), None)
-    consensus_tz = next((it["tz"] for it in family_best.values() if it["country"] == consensus_country and it.get("tz")), None) or next((s.get("tz") for s in sources if s.get("tz")), None)
+    # 城市/地区取自同一批源，时区单独加权；避免「首个返回者」决定结果或拼出不存在的城市+地区组合。
+    local = [it for it in family_best.values() if it["country"] == consensus_country]
+    city_key = _weighted_top([(_name_key(it["city"]) or it["city"], it["w"]) for it in local if it.get("city")])
+    city_items = sorted((it for it in local if it.get("city") and (_name_key(it["city"]) or it["city"]) == city_key), key=lambda it: -it["w"])
+    consensus_city = city_items[0]["city"] if city_items else None
+    consensus_region = next((it["region"] for it in city_items if it.get("region")), None) if city_items else _weighted_top(
+        [(it["region"], it["w"]) for it in local if it.get("region")])
+    consensus_tz = _weighted_top([(it["tz"], it["w"]) for it in local if it.get("tz")])
 
-    # 主 ASN / 前缀 / PTR 汇总
-    asn_candidates = [s["asn"] for s in sources if isinstance(s.get("asn"), int)]
-    primary_asn = max(set(asn_candidates), key=asn_candidates.count) if asn_candidates else None
-    primary_prefix = next((s.get("prefix") for s in sources if s.get("prefix")), None) or (rdap_ip.get("cidr") if rdap_ip else None)
-    hostname = next((s.get("hostname") for s in sources if s.get("hostname")), None) or ((shodan.get("hostnames") or [None])[0] if shodan else None)
+    # 主 ASN / 前缀以 BGP 实测为准；RPKI 必须用同一条路由的前缀与起源校验
+    bgp_origin = _safe_res(f_bgp)
+    primary_asn, primary_prefix = _primary_route(sources, bgp_origin)
+    primary_prefix = primary_prefix or (rdap_ip.get("cidr") if rdap_ip else None)
+    # Shodan 的 hostnames 混有证书域名，不是 PTR，不能参与主机名分类。
+    hostname = next((s.get("hostname") for s in sources if s.get("hostname")), None)
     ptr_hint = classify_ptr_hostname(hostname)
 
     # Stage 2: 拉取 BGP ASN 档案（硬上限 1.8s）+ 基于已采集 :443 证书执行毫秒级 Reality 归属核验
@@ -2097,7 +2249,7 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
     flag_checks: list[dict[str, str]] = []
     for id_, name, _, flags in source_specs:
         src = sources_by_id.get(id_, {})
-        if flags:
+        if flags and not src.get("geoOnly"):
             checks = {flag: _evidence_state((src.get("flags") or {}).get(flag)) for flag in flags}
             status = "hit" if "hit" in checks.values() else "unknown" if "unknown" in checks.values() else "clear"
             flag_checks.append(checks)
@@ -2124,7 +2276,10 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
     _record("rdap", "IP RDAP 注册资料", "assessment", "observed" if any(
         (rdap_ip or {}).get(k) for k in ("regCountry", "netname", "orgName", "cidr", "rir")
     ) else "unknown")
-    risk_covered = {"ipapiis", "ipquery"} <= risk_vals.keys()
+    # ipapi.is 不带 Key 就不提供风险分，此时只要求 IPQuery。
+    keyed = bool(os.environ.get("WHOPROBE_IPAPIIS_KEY", "").strip())
+    risk_expected = {"ipapiis", "ipquery"} if keyed else {"ipquery"}
+    risk_covered = risk_expected <= risk_vals.keys()
     _record("risk", "欺诈/滥用风险分", "assessment", "observed" if risk_covered else "unknown", sources=sorted(risk_vals))
     _record("asn-type", "ASN 网络类型", "assessment", "observed" if inferred_asn.get("cls") else "unknown")
     _record("registration-geo", "注册地与定位比对", "assessment", _evidence_state(not is_native if is_native is not None else None))
@@ -2255,7 +2410,7 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
     anon_clear = not any(t["yes"] for t in (t_vpn, t_proxy, t_tor)) and sum(
         all(checks.get(flag) == "clear" for flag in ("vpn", "proxy", "tor")) for checks in flag_checks
     ) >= 2
-    low_risk = risk_covered and agg_risk is not None and agg_risk <= 10
+    low_risk = len(risk_vals) >= 2 and agg_risk is not None and agg_risk <= 10
     if anon_clear and low_risk:
         bonuses.append({"label": "多库一致无匿名标记", "pts": 2.0})
     if neighbour_covered and not neighbour_hit:
@@ -2317,8 +2472,9 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
             "isNative": is_native,
             "aiBlockedRegion": consensus_country in AI_BLOCKED_COUNTRIES if consensus_country else False,
             "asn": primary_asn,
-            "org": orgs[0] if orgs else asn_prof.get("name"),
+            "org": next((s["org"] for s in sorted(sources, key=lambda s: -_geo_weight(s)) if s.get("org") and s.get("asn") == primary_asn), None) or (orgs[0] if orgs else asn_prof.get("name")),
             "prefix": primary_prefix,
+            "bgpOrigins": bgp_origin["asns"] if bgp_origin else None,
             "hostname": hostname,
             "ptrType": ptr_hint.get("type"),
             "riskScore": agg_risk,

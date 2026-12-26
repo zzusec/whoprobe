@@ -372,7 +372,7 @@ def _fetch_geo_ipwhois(clean_ip: str, priv: bool) -> dict | None:
         "ptr": "",
         "mobile": False,
         "proxy": False,
-        "hosting": False,
+        "hosting": conn.get("type") == "hosting",
     }
     out["hostingInferred"] = infer_datacenter(out)
     out["hosting"] = out["hostingInferred"]
@@ -479,6 +479,11 @@ DATACENTER_KEYWORDS = (
     "it7", "frantech", "buyvm", "kamatera", "upcloud", "scaleway", "hostinger",
     "gcore", "fly.io", "fastly", "stackpath", "hosting", "datacenter", "vps", "cloud",
 )
+# 短词按整词匹配，否则 Dmitry / Lawson 之类的名称会被误判为机房。
+_DC_WHOLE_WORDS = {"aws", "ec2", "gcp", "ovh", "it7", "dmit", "vps", "m247"}
+DATACENTER_RE = re.compile("|".join(
+    rf"(?<![a-z]){re.escape(k)}(?![a-z])" if k in _DC_WHOLE_WORDS else re.escape(k) for k in DATACENTER_KEYWORDS
+))
 
 
 def infer_datacenter(geo: dict) -> bool:
@@ -487,19 +492,22 @@ def infer_datacenter(geo: dict) -> bool:
     hay = " ".join(
         str(geo.get(k) or "") for k in ("isp", "org", "asFull", "asName", "ptr")
     ).lower()
-    return any(kw in hay for kw in DATACENTER_KEYWORDS)
+    return bool(DATACENTER_RE.search(hay))
 
 
 MOBILE_KEYWORDS = (
     "5gc", " 5g", "5g ", "4g", "lte", "cellular", "mobile", "wireless",
     "cmnet", "cmiot", "chinamobile", "china mobile", "unicom mobile",
-    "t-mobile", "verizon wireless", "at&t mobility", "docomo", "kddi",
-    "vodafone", "telefonica",
+    "t-mobile", "verizon wireless", "at&t mobility",
+    # 不含 docomo / kddi / vodafone / telefonica：它们同时经营固网（如 OCN 现名 NTT DOCOMO BUSINESS）。
 )
 
 
 def infer_mobile(geo: dict) -> bool:
     if geo.get("mobile"):
+        return True
+    asn = str(geo.get("asn") or "").upper().removeprefix("AS")
+    if asn.isdigit() and egress_intel.KNOWN_ASN_MAP.get(int(asn)) == "mobile":
         return True
     hay = " ".join(
         str(geo.get(k) or "") for k in ("isp", "org", "asFull", "asName", "ptr")
@@ -550,8 +558,8 @@ def parse_tcp_options(opts_bytes: bytes) -> tuple[list[str], int | None, int | N
     n = len(opts_bytes)
     while i < n:
         kind = opts_bytes[i]
-        if kind == 0:  # EOL
-            names.append("eol")
+        if kind == 0:  # EOL；JA4T 把其后的填充零也逐个计入（macOS 为 ...-4-0-0）
+            names.extend(["eol"] * (n - i - len(opts_bytes[i:].lstrip(b"\0"))))
             break
         if kind == 1:  # NOP
             names.append("nop")
@@ -649,7 +657,7 @@ def build_ja4t(window: int, opts: list[str], mss: int | None, wscale: int | None
         "eol": "0", "nop": "1", "mss": "2", "ws": "3", "sok": "4", "sack": "5", "ts": "8", "tfo": "34"
     }
     codes = "-".join(opt_Num_map.get(o, o.replace("opt", "")) for o in opts) or "00"
-    return f"{window}_{codes}_{mss or 0}_{wscale if wscale is not None else 0}"
+    return f"{window}_{codes}_{mss or '00'}_{wscale or '00'}"  # 缺失或为 0 均写作 00，与 FoxIO 参考实现一致
 
 
 def _quic_varint(buf: bytes, pos: int) -> tuple[int, int] | None:
@@ -720,6 +728,17 @@ def parse_quic_transport_params(edata: bytes) -> dict:
     return {"params": params, "order": order, "hasGreaseParam": has_grease_tp}
 
 
+def _ja4_alpn(first: bytes) -> str:
+    """JA4 规范：取首个 ALPN 的首尾字符；首尾任一不是 ASCII 字母数字时改取其十六进制串的首尾。"""
+    if not first:
+        return "00"
+    ends = bytes((first[0], first[-1]))
+    if ends.isalnum():
+        return ends.decode("ascii")
+    hx = first.hex()
+    return hx[0] + hx[-1]
+
+
 def parse_tls_client_hello(payload: bytes, transport_prefix: str = "t") -> dict | None:
     """解析 TLS Record 中的 ClientHello，计算 JA3、JA4、扩展顺序与可选 QUIC 传输参数。"""
     # TLS Record Header: ContentType(1)=0x16, LegacyVersion(2)=0x0301/0x0303, Length(2)
@@ -780,6 +799,7 @@ def parse_tls_client_hello(payload: bytes, transport_prefix: str = "t") -> dict 
     sig_algs: list[int] = []
     supported_versions: list[int] = []
     alpn_list: list[str] = []
+    first_alpn = b""
     cert_comp_algs: list[int] = []
     sni_host = ""
     quic_tp: dict | None = None
@@ -834,13 +854,17 @@ def parse_tls_client_hello(payload: bytes, transport_prefix: str = "t") -> dict 
             elif etype == 0x000D and len(edata) >= 2:  # signature_algorithms
                 slen = struct.unpack("!H", edata[0:2])[0]
                 for k in range(2, min(len(edata), 2 + slen) - 1, 2):
-                    sig_algs.append(struct.unpack("!H", edata[k : k + 2])[0])
+                    sig = struct.unpack("!H", edata[k : k + 2])[0]
+                    if sig not in GREASE_VALUES:
+                        sig_algs.append(sig)
             elif etype == 0x0010 and len(edata) >= 2:  # ALPN
                 alen = struct.unpack("!H", edata[0:2])[0]
                 idx = 2
                 while idx < min(len(edata), 2 + alen):
                     plen = edata[idx]
                     idx += 1
+                    if idx == 3:
+                        first_alpn = edata[idx : idx + plen]
                     alpn_list.append(edata[idx : idx + plen].decode("ascii", errors="ignore"))
                     idx += plen
             elif etype == 0x002B and len(edata) >= 1:  # supported_versions
@@ -864,13 +888,12 @@ def parse_tls_client_hello(payload: bytes, transport_prefix: str = "t") -> dict 
 
     # JA4: t{ver}{sni}{c_cnt}{e_cnt}{alpn}_{cipher_hash12}_{ext_sig_hash12}
     max_ver = max(supported_versions) if supported_versions else client_version
-    ver_map = {0x0304: "13", 0x0303: "12", 0x0302: "11", 0x0301: "10"}
+    ver_map = {0x0304: "13", 0x0303: "12", 0x0302: "11", 0x0301: "10", 0x0300: "s3", 0x0002: "s2"}
     ver_code = ver_map.get(max_ver, "00")
-    sni_code = "d" if sni_host else "i"
+    sni_code = "d" if 0x0000 in raw_exts else "i"  # 规范只看扩展是否存在
     c_cnt = f"{min(len(ciphers), 99):02d}"
     e_cnt = f"{min(len(raw_exts), 99):02d}"
-    first_alpn = alpn_list[0] if alpn_list else "00"
-    alpn_code = (first_alpn[0] + first_alpn[-1]) if len(first_alpn) >= 2 else "00"
+    alpn_code = _ja4_alpn(first_alpn)
 
     sorted_ciphers_hex = ",".join(f"{c:04x}" for c in sorted(ciphers))
     c_hash = hashlib.sha256(sorted_ciphers_hex.encode("ascii")).hexdigest()[:12] if ciphers else "000000000000"
@@ -1700,13 +1723,10 @@ PSEUDO_SHORT: dict[str, str] = {
 }
 
 # RFC 7541 Appendix B 常用 ASCII 符号 Huffman 表（足以无损还原任意伪头与常见请求头名）
-_HPACK_HUFF_PAIRS: tuple[tuple[int, int, int], ...] = (
-    (0x1FF8, 13, 48), (0x7FFFD8, 23, 49), (0xFFFFFE2, 28, 50),  # placeholder overridden below
-)
 # 标准 RFC 7541 Huffman (code, bit_len) 索引 0..127 子集（覆盖全部可见字符与 ':','a'-'z','-','_'）
 _RFC7541_HUFFMAN_ASCII: dict[tuple[int, int], str] = {
-    (0x0, 5): "0", (0x1, 5): "1", (0x2, 5): "2", (0x3, 6): "a", (0x4, 6): "c",
-    (0x5, 6): "e", (0x6, 6): "i", (0x7, 6): "o", (0x8, 6): "s", (0x9, 6): "t",
+    (0x0, 5): "0", (0x1, 5): "1", (0x2, 5): "2", (0x3, 5): "a", (0x4, 5): "c",
+    (0x5, 5): "e", (0x6, 5): "i", (0x7, 5): "o", (0x8, 5): "s", (0x9, 5): "t",
     (0x14, 6): " ", (0x15, 6): "%", (0x16, 6): "-", (0x17, 6): ".", (0x18, 6): "/",
     (0x19, 6): "3", (0x1A, 6): "4", (0x1B, 6): "5", (0x1C, 6): "6", (0x1D, 6): "7",
     (0x1E, 6): "8", (0x1F, 6): "9", (0x20, 6): "=", (0x21, 6): "A", (0x22, 6): "_",
@@ -1945,8 +1965,7 @@ def parse_h2_client_preface(data: bytes) -> dict | None:
                 excl = 1 if (dep_raw & 0x80000000) else 0
                 dep = dep_raw & 0x7FFFFFFF
                 headers_priority = f"{excl}:{dep}:{weight + 1}"
-                if not priorities:
-                    priorities.append(f"{stream_id}:{headers_priority}")
+                # Akamai 第三段只统计独立 PRIORITY 帧，HEADERS 自带的优先级另存，否则哈希与公开库对不上。
                 hblock = hblock[5:]
             pseudo_order = _decode_hpack_pseudo_order(hblock)
             break
@@ -3092,7 +3111,7 @@ def run_self_test() -> None:
     assert mss == 1460 and ws == 6 and "mss" in opts and "ts" in opts
     assert extract_tcp_tsval(sample_opts) == 0x11223344
     ja4t = build_ja4t(65535, opts, mss, ws)
-    assert ja4t.startswith("65535_2-1-3-1-1-8-4-0_1460_6"), f"unexpected ja4t: {ja4t}"
+    assert ja4t == "65535_2-1-3-1-1-8-4-0-0_1460_6", f"unexpected ja4t: {ja4t}"
     os_label, os_fam = guess_tcp_os(64, 65535, opts)
     assert "macOS" in os_label and os_fam == "apple"
     assert infer_tunnel_from_mss(1460) == "ethernet"
@@ -3142,7 +3161,8 @@ def run_self_test() -> None:
     f_hdr_chrome = struct.pack("!I", len(hpack_chrome))[1:] + b"\x01\x25\x00\x00\x00\x01" + struct.pack("!IB", 0x80000000, 255) + hpack_chrome
     h2_chr = parse_h2_client_preface(H2_CLIENT_PREFACE + f_settings + f_wu + f_hdr_chrome)
     assert h2_chr is not None
-    assert h2_chr["akamai"] == "1:65536;2:0;4:6291456;6:262144|15663105|1:1:0:256|m,a,s,p", h2_chr
+    assert h2_chr["akamai"] == "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p", h2_chr
+    assert h2_chr["akamaiHash"] == "52d84b11737d980aef856699f885ca86" and h2_chr["headersPriority"] == "1:0:256"
     assert h2_chr["clientFamily"] == "chromium"
 
     ff_settings = struct.pack("!HIHIHI", 1, 65536, 4, 131072, 5, 16384)

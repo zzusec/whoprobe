@@ -86,6 +86,24 @@ for base in /opt /srv /var/www /var/lib /root /home /usr/local; do
     find "$base" -maxdepth 5 -type f -name probe.py -print 2>/dev/null
   fi
 done
+echo "=== Docker 容器（名称 / 镜像 / 状态 / 端口）==="
+if command -v docker >/dev/null 2>&1; then
+  docker ps -a --format "{{.Names}} | {{.Image}} | {{.Status}} | {{.Ports}}" 2>&1 || true
+else
+  echo "未安装 Docker"
+fi
+echo "=== Podman 容器（名称 / 镜像 / 状态 / 端口）==="
+if command -v podman >/dev/null 2>&1; then
+  podman ps -a --format "{{.Names}} | {{.Image}} | {{.Status}} | {{.Ports}}" 2>&1 || true
+else
+  echo "未安装 Podman"
+fi
+echo "=== TCP 监听端口 ==="
+if command -v ss >/dev/null 2>&1; then
+  ss -lntp 2>&1 || true
+else
+  echo "未找到 ss"
+fi
 '
 printf -v remote_q '%q' "$remote"
 

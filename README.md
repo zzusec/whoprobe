@@ -157,6 +157,25 @@ sudo systemctl edit who-probe
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
+### 在 macOS 本地发布 GitHub main
+
+有权登录服务器的 Mac 打开终端，下载并预检发布脚本：
+
+```bash
+curl -fsSLo /tmp/whoprobe-publish-mac.sh https://raw.githubusercontent.com/zzusec/whoprobe/main/deploy/publish-mac.sh
+bash /tmp/whoprobe-publish-mac.sh --check
+```
+
+预检通过后发布。默认目标为 `root@146.235.216.70`；也可填写 SSH 别名或 `用户@主机`。脚本使用 Mac 的 `~/.ssh/config` 与密钥，并支持 `-p 端口`、`-i 私钥`、`-J 跳板机`：
+
+```bash
+bash /tmp/whoprobe-publish-mac.sh
+# 例如 SSH 端口是 2222：
+bash /tmp/whoprobe-publish-mac.sh -p 2222
+```
+
+发布前会检查服务路径、现有版本、自有文件改动及后端自测。Git 部署要求服务器在干净的 `main` 分支且提交属于 GitHub main；普通目录部署只更新已纳入版本的 Python 和静态文件。两种方式都保留服务器配置及数据，更新后检查回环源站的探针接口与静态脚本；重启或检查失败会恢复旧版。公网页面和脚本也会做版本验证。脚本从 GitHub 拉取 main，Mac 不需要已有 WhoProbe 克隆。
+
 ---
 
 ## Docker 部署

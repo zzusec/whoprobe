@@ -13,6 +13,8 @@ UNIT="${UNIT:-who-probe}"
 SITE="${SITE:-https://who.llkan.com}"
 ENV_FILE="${ENV_FILE:-/etc/who-probe-query.env}"
 UNIT_ROOT="${UNIT_ROOT:-/etc/systemd/system}"
+# 反向测距会把访客 IP 发送给 Globalping；GLOBALPING=0 关闭。
+GLOBALPING="${GLOBALPING:-1}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 say() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
@@ -94,7 +96,7 @@ old_env=''
 if [ -f '$ENV_FILE' ]; then old_env="\$(cat '$ENV_FILE')"; fi
 had_conf=0
 if [ -f "\$conf" ]; then had_conf=1; fi
-printf 'WHOPROBE_QUERY_TOKEN=%s\n' '$TOKEN' > '$ENV_FILE'
+printf 'WHOPROBE_QUERY_TOKEN=%s\nWHOPROBE_GLOBALPING=%s\n' '$TOKEN' '$GLOBALPING' > '$ENV_FILE'
 chmod 600 '$ENV_FILE'
 umask 022
 mkdir -p "\$(dirname "\$conf")"

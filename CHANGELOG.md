@@ -1,5 +1,14 @@
 # Changelog
 
+## [v7.9.19] - 2026-12-26
+
+- 新增 `rep_geofeed`：按 RFC 9632 从 RDAP 找到网段的 Geofeed 并做最长前缀匹配，与多库定位比对。Geofeed 由网络方自报，只展示，不参与定位投票。
+- 新增 `rep_ranging`：经 Globalping 从登记国与 US/DE/HK/JP/SG 的探测点 ping 出口 IP，按光速上限核验登记位置，至少两点矛盾才判为冲突，并识别 Anycast。默认关闭，设置 `WHOPROBE_GLOBALPING=1` 启用；启用后访客与被查询的公网 IP 会发送给 Globalping。多数家宽不回应 ping，此时标为测不出。
+- 新增 `exdrift`：连续新建 4 条 WebSocket 连接比较来源 IP，IPv4 与 IPv6 分开比较，IPv6 按 /64 归并。
+- 以上三项均不参与评分与 20 项体检。探针总数 191 → 194。新增接口 `/api/who/geo-verify`，查询其他 IP 时沿用 `WHOPROBE_QUERY_TOKEN` 授权。
+
+---
+
 ## [v7.9.18] - 2026-12-26
 
 - `/api/who/intel?ip=` 查询非本机出口 IP 时可要求 token：设置 `WHOPROBE_QUERY_TOKEN`（至少 24 个字符）后，须带 `Authorization: Bearer <token>` 或已登录管理后台，否则返回 401；查询自己的出口 IP 不受影响，未设置时行为不变。页面首次查询其他 IP 时会要求输入 token 并保存在浏览器本地。

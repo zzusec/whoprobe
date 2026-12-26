@@ -189,7 +189,7 @@
   const getText = (url, ms = 5500) =>
     fetch(url, { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(ms) }).then(r => r.ok ? r.text() : Promise.reject(new Error(r.status)));
 
-  /* ---------- 8 Groups & 191 Genuine Probes Catalog ---------- */
+  /* ---------- 8 Groups & 194 Genuine Probes Catalog ---------- */
   const GROUPS = [
     ["net", "服务端与协议栈透视", "由服务端网卡 AF_PACKET 旁路抓包、主动 :443 反向握手与微脉冲时序直接读取，JS 插件无法伪造"],
     ["rep", "出口信誉、BGP 路由与黑名单情报", "融合 8 源欺诈库加权几率投票、RDAP 租赁/广播核验、12 项 DNSBL、15 项威胁段与同 /24 脏邻居连坐"],
@@ -201,7 +201,7 @@
     ["fp", "跨站指纹与无痕留痕追踪", "综合指纹、跨浏览器物理硬件码、无状态 ETag 缓存追踪与亚像素渲染哈希"]
   ];
 
-  // [id, group, title, maskSensitive, whyDesc] — Exactly 191 probes
+  // [id, group, title, maskSensitive, whyDesc] — Exactly 194 probes
   const SNIFFERS = [
     // Group 1: net (29)
     ["ip", "net", "当前连接出口 IP", true, "服务端 TCP Socket 与反向代理直接看到的客户端公网地址及 IP 协议版本。"],
@@ -241,10 +241,12 @@
     ["lan", "net", "WebRTC 局域网地址与 mDNS", true, "读取 ICE Host 候选：现代浏览器通常用随机 .local (mDNS) 隐藏内网 IP，旧环境或特殊设置会直接暴露。"],
     ["v6mac", "net", "IPv6 EUI-64 格式线索", true, "检查地址低 64 位是否符合从 MAC 派生的 EUI-64 格式。仅凭这一模式无法识别设备所有者或物理网卡。"],
 
-    // Group 2: rep (11) — Multi-Source Egress Reputation, BGP/RDAP & Dirty Neighbours
+    // Group 2: rep (13) — Multi-Source Egress Reputation, BGP/RDAP & Dirty Neighbours
     ["rep_score", "rep", "出口 IP 纯净度评分与加扣分账单", false, "基准 92 分 + 最高 10 分原生安全奖励 − 五维封顶扣分（匿名化/黑名单/同段邻居/机房租赁/广播分歧），输出 S~F 纯净度等级。"],
     ["rep_votes", "rep", "8 源欺诈库加权几率投票", false, "融合 ipapi.is、IPQuery、IPLocate、Blackbox、ip-api、IPinfo 等最多 8 源做上游去重与加权对数几率融合 E = H/(H+N)。"],
     ["rep_native", "rep", "原生 IP vs 广播 IP 与定位共识", false, "交叉比对 RIR/RDAP 注册国家与多库地理位置共识度，识别跨国 BGP 宣告的「广播 IP」。"],
+    ["rep_geofeed", "rep", "运营商自报位置 (Geofeed)", true, "读取网段登记资料所引用的 Geofeed (RFC 8805)，与多库定位比对。内容由网络方自行填写。"],
+    ["rep_ranging", "rep", "多地反向测距 (Globalping)", false, "从多个国家的探测点 ping 出口 IP，用往返时延的光速上限核验登记位置。不回应 ping 的 IP 无法测量。"],
     ["rep_asn", "rep", "BGP 自治系统画像与自报冲突", false, "结合 PeeringDB 披露的网络类型与流量方向（如 Heavy Outbound）拆穿「自报住宅 ISP、实为机房托管商」的伪家宽。"],
     ["rep_lease", "rep", "IP 地址段租赁 / 转售子分配识别", false, "核查 RDAP 分配备注与子分配年代，识别经由 IPXO / InterLIR / Heficed 等经纪平台租借拼装的商业网段。"],
     ["rep_rpki", "rep", "BGP 宣告规模、RPKI 签名与注册年限", false, "统计所属 ASN 全球路由前缀数、IPv4 地址池规模、RPKI ROA 路由源密码学验签状态与机构注册年份。"],
@@ -254,7 +256,7 @@
     ["rep_cidr", "rep", "15 项公开威胁网段与 X4BNet 命中", false, "在服务端内存二分检索 FireHOL L1/L2、IPsum ≥3、DShield、ET Compromised 与 X4BNet 机房/VPN 网段集。"],
     ["rep_neigh", "rep", "同 /24 C 段脏邻居与全 ASN 滥用密度", false, "统计同一 /24 网段内其余 255 个邻居近期上榜个数，并按全网路由空间基线折算所属 ASN 每万地址滥用密度倍数。"],
 
-    // Group 3: exit (8)
+    // Group 3: exit (11)
     ["ex_self", "exit", "本站直连出口（当前节点）", true, "访问当前部署服务器时看到的公网出口 IP 与归属。"],
     ["ex_cn", "exit", "中国大陆网站出口", true, "浏览器直接请求大陆测速节点看到的出口 IP，开启「绕过大陆/规则分流」时会直接暴露国内真实省市与宽带。"],
     ["ex_intl", "exit", "海外通用 IP 服务出口", true, "浏览器请求国际通用 GeoIP 服务时呈现的出口地址与网络机构。"],
@@ -263,6 +265,7 @@
     ["ex_cf", "exit", "Cloudflare 全球边缘出口", true, "请求 www.cloudflare.com 看到的出口地址、接入数据中心与协商协议。"],
     ["warp", "exit", "Cloudflare WARP 与 Gateway", false, "检测流量是否经过 Cloudflare WARP 隧道或 Zero Trust Gateway 企业网关。"],
     ["stack", "exit", "IPv4 与 IPv6 双栈独立出口", true, "分别强制通过纯 IPv4 与纯 IPv6 链路探测出口地址，许多代理仅接管 IPv4 而导致 IPv6 直连裸奔。"],
+    ["exdrift", "exit", "多连接出口漂移", true, "连续新建多条独立连接，比较服务端看到的来源 IP。轮换代理会变化，运营商 CGNAT 也可能在同一网络内变化。"],
     ["rttgeo", "exit", "全球 18 区域 RTT 光速三角测距", false, "浏览器对 AWS 全球 18 个区域（含北京）端点做热连接往返测距，找出物理最近区域；若某区域往返低于「出口 IP 登记地 → 该区域」的光纤物理下限（≈ 距离 / 100 ms），即证明该路流量并未经过当前出口（规则分流）或出口 IP 属跨洲广播段。"],
     ["aigeo", "exit", "AI / 社媒平台地区准入 (OpenAI·Claude·Gemini·TikTok)", false, "按 ChatGPT、Claude 等平台各自实际分流出口的国家，比对 OpenAI、Anthropic、Google Gemini 与 TikTok 官方不提供服务的地区（参考名单），避免注册或登录时直接被 unsupported_country 拦截。"],
 
@@ -1298,7 +1301,7 @@
     }
     $$("[data-ck]").forEach(el => { CHECK_EL[el.dataset.ck] = el; });
 
-    // 4. Category Tabs & 191 Sniffer Explorer Rows
+    // 4. Category Tabs & 194 Sniffer Explorer Rows
     const tabsBox = $("#groupTabs");
     if (tabsBox) {
       const counts = {};
@@ -2155,9 +2158,9 @@
   }
 
   // 查询他人 IP：带上已保存的 token 与管理后台会话；401 单独返回，便于提示输入。
-  async function fetchExtIntel(ip, ms) {
+  async function fetchExtIntel(ip, ms, endpoint = "intel") {
     const token = store.get(SK.queryToken);
-    const res = await within(fetch(`./api/who/intel?ip=${encodeURIComponent(ip)}&t=${Date.now()}`, {
+    const res = await within(fetch(`./api/who/${endpoint}?ip=${encodeURIComponent(ip)}&t=${Date.now()}`, {
       cache: "no-store",
       credentials: "same-origin",
       headers: token ? { Authorization: `Bearer ${token}` } : {}
@@ -2165,6 +2168,55 @@
     if (!res) return null;
     if (res.status === 401) return { ok: false, error: "token_required" };
     return within(res.json(), ms, null).catch(() => null);
+  }
+
+  // Geofeed 与反向测距只作线索展示，不参与评分与 20 项体检。
+  let geoVerifySeq = 0;
+  async function probeGeoVerify(ip = externalQueryIp) {
+    const seq = ++geoVerifySeq;
+    const data = await (ip
+      ? fetchExtIntel(ip, 15000, "geo-verify")
+      : getJSON(`./api/who/geo-verify?t=${Date.now()}`, 15000, "omit").catch(() => null));
+    if (seq !== geoVerifySeq) return;
+    renderGeoVerify(data, ip);
+  }
+
+  function renderGeoVerify(data, ip = "") {
+    if (!data || !data.ok) {
+      const why = data?.error === "token_required" ? "查询其他 IP 需要 Token" : "未测出";
+      setNA("rep_geofeed", why);
+      setNA("rep_ranging", why);
+      return;
+    }
+    const tag = ip ? `[查 ${data.targetIp}] ` : "";
+    const located = (ip ? R.extIntel : R.intel)?.consensus?.country || "";
+    const gf = data.geofeed || {};
+    if (gf.status === "ok") {
+      const differs = located && gf.country !== located;
+      setProbe("rep_geofeed", `${tag}${flagEmoji(gf.country)} ${[countryName(gf.country), gf.city].filter(Boolean).join(" · ")}${differs ? ` · 与多库定位 ${countryName(located)} 不一致` : ""}`, {
+        tone: differs ? "warn" : located ? "ok" : "neutral",
+        why: `${gf.prefix} · ${gf.publisher}`
+      });
+    } else {
+      setNA("rep_geofeed", { none: "该网段未发布", no_entry: "已发布，但未包含此 IP", withheld: "网络方未填写位置" }[gf.status] || "未测出");
+    }
+    const rg = data.ranging || {};
+    const near = (rg.samples || []).filter(s => s.ms != null);
+    const label = {
+      consistent: ["与登记位置相符", "ok"],
+      inconclusive: ["未见矛盾", "neutral"],
+      suspect: ["1 个探测点与登记位置矛盾", "warn"],
+      conflict: [`${rg.violations} 个探测点与登记位置矛盾`, "warn"],
+      anycast: ["Anycast，多地共用同一 IP", "neutral"]
+    }[rg.verdict];
+    if (!label) {
+      setNA("rep_ranging", { no_reply: "IP 不回应 ping", disabled: "未启用", quota: "额度已用尽" }[rg.verdict] || "未测出");
+      return;
+    }
+    setProbe("rep_ranging", `${tag}${label[0]} · 最近 ${near.slice(0, 2).map(s => `${s.city} ${s.ms}ms`).join("、")}`, {
+      tone: label[1],
+      why: (rg.samples || []).map(s => `${s.city} (${s.cc}): ${s.ms == null ? "无回应" : s.ms + " ms"}`).join("\n")
+    });
   }
 
   async function probeIntel() {
@@ -2201,6 +2253,7 @@
     if (!q) {
       externalQueryIp = "";
       R.extIntel = null;
+      probeGeoVerify();
       try {
         const u = new URL(location.href);
         u.searchParams.delete("ip");
@@ -2244,6 +2297,7 @@
     } catch (e) {}
     R.extIntel = data.isSelfEgress ? null : data;
     if (data.isSelfEgress) R.intel = data;
+    probeGeoVerify(data.isSelfEgress ? "" : externalQueryIp);
     applyIntelToProbes(R.extIntel || R.intel);
     syncExtIpBanner();
     renderScenarios();
@@ -5775,6 +5829,47 @@
     });
   }
 
+  // (20b) 每个 WebSocket 都是新连接：比较服务端看到的来源 IP，识别按连接轮换的出口
+  function openWsForIp() {
+    const u = new URL("./api/who/ws-ping?ip=1", location.href);
+    u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
+    return new Promise(resolve => {
+      let ws;
+      const done = v => { clearTimeout(tm); try { ws?.close(); } catch (e) {} resolve(v); };
+      const tm = setTimeout(() => done(""), 3000);
+      try {
+        ws = new WebSocket(u.href);
+        ws.onmessage = ev => { try { done(cleanIp(JSON.parse(ev.data).ip || "")); } catch (e) { done(""); } };
+        ws.onerror = ws.onclose = () => done("");
+      } catch (e) { done(""); }
+    });
+  }
+
+  async function probeExitDrift() {
+    if (typeof WebSocket !== "function") return setNA("exdrift", "WebSocket 不可用");
+    const seen = [];
+    for (let i = 0; i < 4; i++) {
+      const ip = await openWsForIp();
+      if (ip) seen.push(ip);
+      else if (!seen.length && i) break;
+    }
+    if (seen.length < 2) return setNA("exdrift", "新建连接受限");
+    if (cleanIp(R.ip)) seen.unshift(cleanIp(R.ip));
+    // 双栈下 v4/v6 交替属正常选路，分族比较；IPv6 按 /64 归并隐私地址。
+    const keyOf = ip => ip.includes(":") ? netPrefix(ip) : ip;
+    const families = [seen.filter(ip => !ip.includes(":")), seen.filter(ip => ip.includes(":"))];
+    const drifted = families.map(list => [...new Map(list.map(ip => [keyOf(ip), ip])).values()]).filter(list => list.length > 1).flat();
+    const why = seen.join("\n");
+    if (!drifted.length) return setProbe("exdrift", `${seen.length} 条连接出口一致`, { tone: "ok", why });
+    const meta = await getJSON(`./api/who/ip-meta?ips=${encodeURIComponent(drifted.join(","))}`, 3500, "omit").catch(() => null);
+    const asns = drifted.map(ip => String(meta?.items?.[ip]?.asn || ""));
+    const known = asns.every(Boolean);
+    const cross = new Set(asns.filter(Boolean)).size > 1;
+    setProbe("exdrift", `${seen.length} 条连接出现 ${drifted.length} 个出口${cross ? "，跨不同网络" : known ? "，同一网络" : ""}`, {
+      tone: cross ? "warn" : "neutral", why
+    });
+  }
+
   // (21) Cross-connection TLS ClientHello extension permutation & PSK resumption check
   async function probeTlsPerm() {
     R.tlsStaticPerm = false;
@@ -8757,7 +8852,7 @@
       const masked = document.body.classList.contains("is-masked");
       const pur = R.intel?.purity;
       const lines = [
-        `【WhoProbe v7.7 · 191项全栈指纹与出口信誉体检报告】`,
+        `【WhoProbe v7.7 · 194项全栈指纹与出口信誉体检报告】`,
         `伪装健康度: ${R.score ?? "--"}/100 (等级 ${R.grade || "-"}) · 暴露破绽: ${R.totalIssues ?? 0} 处`,
         `出口纯净度: ${pur ? `${pur.score}/100 (${pur.grade} 级)` : "--"} · 脏邻居: ${R.intel?.cidr?.neighbours?.dirtyCount ?? 0} 个`,
         `推断设备: ${R.osLabel || "-"} · ${R.browserLabel || "-"} · 屏幕 ${R.physScreen || "-"} @ ${R.hz || 60}Hz`,
@@ -8798,7 +8893,7 @@
           ? Object.fromEntries(Object.entries(R.values || {}).map(([k, v]) => [k, SNIFFER_MAP[k]?.mask ? "[MASKED]" : v]))
           : R.values
       };
-      copyText(JSON.stringify(payload, null, 2), "已复制 191 项完整 JSON 数据");
+      copyText(JSON.stringify(payload, null, 2), "已复制 194 项完整 JSON 数据");
     });
 
     $("#btnCopyUrl")?.addEventListener("click", () => copyText(location.href, "已复制页面链接"));
@@ -8828,7 +8923,7 @@
       if (val) copyText(val, "已复制 Markdown 签名徽章代码");
     });
 
-    // Rerun all 191 probes (or navigate to live self-test if viewing a shared snapshot)
+    // Rerun all 194 probes (or navigate to live self-test if viewing a shared snapshot)
     $("#btnRerun")?.addEventListener("click", () => {
       if (R.isSharedView) {
         location.href = "./";
@@ -9026,7 +9121,7 @@
 
   async function openOrCreateShareModal() {
     if (!R.finished) {
-      showToast("请等待 191 项探针确认完成后再生成分享链接");
+      showToast("请等待 194 项探针确认完成后再生成分享链接");
       return;
     }
     if (R.shareResult) {
@@ -9642,13 +9737,17 @@
     // 等待 pSrv 完成或最多 1.2s 后启动延迟与微脉冲探测，既保证 R.srvTcpRtt 就绪，又绝不被慢连接卡死
     const pLat = Promise.race([pSrv, new Promise(r => setTimeout(r, 1200))]).then(() => probeLatency());
     // WebSocket 控制帧主动 Ping 与 TLS 扩展洗牌验真在 pLat 后衔接（wss:// 新连接同时为 TLS 扩展洗牌提供第 2+ 个握手样本）
-    const pWsAndTls = pLat.then(() => probeWsPing()).then(() => probeTlsPerm());
+    const pWsAndTls = pLat.then(() => probeWsPing()).then(() => probeTlsPerm()).then(() => probeExitDrift());
     // 多区域光速测距在微脉冲测速完成后再启动，避免并发请求干扰粘包/抖动时序
     const pGeo = pLat.then(() => probeRttGeo()).catch(() => setNA("rttgeo", "全球测距异常中止"));
+
+    // 等情报先返回，才能与多库定位比对
+    const pGeoVerify = pIntel.then(() => probeGeoVerify());
 
     await Promise.all([
       pSrv,
       pIntel,
+      pGeoVerify,
       pLat,
       pWsAndTls,
       pGeo,

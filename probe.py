@@ -44,6 +44,7 @@ if str(BASE_DIR) not in sys.path:
 
 import whoprobe_admin_store as admin_store  # noqa: E402
 import egress_intel  # noqa: E402
+import geo_verify  # noqa: E402
 import share_store  # noqa: E402
 import visibility  # noqa: E402
 import visibility_dns  # noqa: E402
@@ -2796,8 +2797,10 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.connection.settimeout(3.5)
             rtts: list[float] = []
+            # ip=1：出口漂移检测只需要本连接的来源地址，跳过测速往返
+            ping_rounds = 0 if "ip=1" in parsed.query.split("&") else 2
             try:
-                for _ in range(2):
+                for _ in range(ping_rounds):
                     tok = secrets.token_bytes(8)
                     t_p0 = time.perf_counter()
                     self.wfile.write(b"\x89\x08" + tok)
@@ -2819,6 +2822,7 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
                     "ok": True,
                     "wsPingRttMs": min(rtts) if rtts else None,
                     "samples": rtts,
+                    "ip": self._extract_client_ip(),
                 }).encode("utf-8")
                 ln = len(res_bytes)
                 hdr_out = bytes([0x81, ln]) if ln < 126 else struct.pack("!BBH", 0x81, 126, ln)
@@ -2882,6 +2886,27 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
                     dedup_sec=5.0,
                 )
             self._send_json(intel_payload)
+            return
+
+        # 1b2) Geofeed 与多地反向测距：耗时较长，与情报接口分开；查询他人 IP 同样需要授权
+        if path == "/api/who/geo-verify":
+            if self._head_only or self._single_header("Sec-Fetch-Site") == "cross-site":
+                self._send_json({"ok": False, "error": "forbidden"}, status=HTTPStatus.FORBIDDEN)
+                return
+            req_ip = (urllib.parse.parse_qs(parsed.query).get("ip") or [""])[0].strip()
+            own_public, _ = egress_intel.normalize_public_ip(self._extract_client_ip())
+            target_public = egress_intel.normalize_public_ip(req_ip)[0] if req_ip else own_public
+            if req_ip and (target_public is None or target_public != own_public) and not self._query_authorized():
+                self._send_json(
+                    {"ok": False, "error": "token_required"},
+                    status=HTTPStatus.UNAUTHORIZED,
+                    extra_headers={"WWW-Authenticate": "Bearer"},
+                )
+                return
+            if target_public is None:
+                self._send_json({"ok": False, "error": "invalid-or-private-ip"})
+                return
+            self._send_json(geo_verify.verify(target_public, lookup_ip_geo(target_public)))
             return
 
         # 1c) 轻量批量候选 IP 归属与运营商核验接口 (消除原生双栈 IPv6 与 5G CGNAT STUN/分流误报)

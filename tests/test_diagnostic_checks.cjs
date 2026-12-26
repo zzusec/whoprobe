@@ -34,6 +34,7 @@ const instrumented = app.replace(/\}\)\(\);\s*$/, `
     portrait: renderPortrait,
     setScene: scene => { currentScene = scene; },
     read: id => R.values[id],
+    geoVerify: renderGeoVerify,
     setState: state => { R = state; },
     getState: () => R,
     scenarios: computeScenarios,
@@ -995,4 +996,18 @@ test("real IP leaks cap score to D/F in both disguise and privacy perspectives, 
   const resScore = hResurrect.score();
   assert.equal(hResurrect.check().fp.level, "bad");
   assert.ok(resScore < 90 && hResurrect.getState().grade === "B", `expected cache resurrection to drop privacy grade to B, got ${resScore}/${hResurrect.getState().grade}`);
+});
+
+test("geo verification stays a clue: unmeasured results are never shown as conflicts", () => {
+  const api = harness();
+  api.setState({ ...api.getState(), values: {}, intel: { ok: true, consensus: { country: "US" } } });
+  const samples = [{ city: "Tokyo", cc: "JP", ms: 1.2 }, { city: "Los Angeles", cc: "US", ms: null }];
+  api.geoVerify({ ok: true, targetIp: "8.8.4.4", geofeed: { status: "ok", country: "JP", city: "Tokyo", prefix: "8.8.4.0/24", publisher: "x.test" }, ranging: { verdict: "conflict", violations: 2, samples } });
+  assert.match(api.read("rep_geofeed"), /不一致/);
+  assert.match(api.read("rep_ranging"), /2 个探测点与登记位置矛盾 · 最近 Tokyo 1\.2ms$/);
+  api.geoVerify({ ok: true, targetIp: "8.8.4.4", geofeed: { status: "none" }, ranging: { verdict: "no_reply", samples: [] } });
+  assert.equal(api.read("rep_geofeed"), "该网段未发布");
+  assert.equal(api.read("rep_ranging"), "IP 不回应 ping");
+  api.geoVerify(null);
+  assert.equal(api.read("rep_ranging"), "未测出");
 });

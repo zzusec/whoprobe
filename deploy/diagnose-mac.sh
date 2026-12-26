@@ -32,7 +32,7 @@ command -v ssh >/dev/null || die "找不到 ssh"
 remote='
 set -u
 echo "=== 匹配的 systemd 服务 ==="
-units=$(systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk "tolower(\$1) ~ /(who|probe)/ {print \$1}")
+units=$(systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk "tolower(\$1) ~ /(who|probe)/ && tolower(\$1) !~ /^modprobe/ {print \$1}")
 if [ -z "$units" ]; then
   echo "未找到名称含 who 或 probe 的服务"
 else
@@ -50,6 +50,30 @@ else
         readlink -f "/proc/$pid/cwd" 2>/dev/null || true
         printf "exe="
         readlink -f "/proc/$pid/exe" 2>/dev/null || true
+        python3 - "$pid" <<PY
+import os
+import sys
+pid = sys.argv[1]
+cwd = os.path.realpath("/proc/" + pid + "/cwd")
+try:
+    argv = open("/proc/" + pid + "/cmdline", "rb").read().split(b"\0")
+except OSError:
+    argv = []
+paths = []
+for raw in argv:
+    arg = raw.decode("utf-8", "replace")
+    if not arg.endswith((".py", ".sh")):
+        continue
+    path = arg if os.path.isabs(arg) else os.path.join(cwd, arg)
+    if os.path.isfile(path):
+        path = os.path.realpath(path)
+        if path not in paths:
+            paths.append(path)
+for path in paths:
+    print("script=" + path)
+if not paths:
+    print("script=not found in process arguments")
+PY
         ;;
     esac
   done <<EOF

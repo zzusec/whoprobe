@@ -1,6 +1,6 @@
 """补充信誉线索：SANS ISC、Spamhaus DROP、反向域名双向核验、可选的密钥情报源与 JA4H。
 
-均只展示、不参与评分；单项失败返回 error，绝不当作「未命中」。
+仅 Spamhaus 参与评分（在 egress_intel 中计算），其余只展示；单项失败返回 error，绝不当作「未命中」。
 """
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import concurrent.futures
 import datetime as dt
 import hashlib
 import ipaddress
-import json
 import os
 import re
 import urllib.error
@@ -18,9 +17,7 @@ from typing import Any
 import egress_intel as intel
 
 _CACHE = intel.SimpleTTLCache(maxsize=2048, ttl_sec=21600.0)
-_LIST_CACHE = intel.SimpleTTLCache(maxsize=4, ttl_sec=43200.0)
 _POOL = concurrent.futures.ThreadPoolExecutor(max_workers=12, thread_name_prefix="repextra")
-SPAMHAUS = "https://www.spamhaus.org/drop/"
 
 
 def _isc(ip: str) -> dict[str, Any]:
@@ -36,37 +33,9 @@ def _isc(ip: str) -> dict[str, Any]:
     }
 
 
-def parse_json_lines(text: str) -> list[dict[str, Any]]:
-    out = []
-    for line in text.splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            out.append(row)
-    return out
-
-
-def _drop_list(name: str) -> list[Any]:
-    cached = _LIST_CACHE.get(name)
-    if cached is None:
-        rows = parse_json_lines(intel._http_text(f"{SPAMHAUS}{name}.json", 5.0))
-        cached = [r["asn"] for r in rows if "asn" in r] if name == "asndrop" else [
-            (ipaddress.ip_network(r["cidr"]), r.get("sblid")) for r in rows if "cidr" in r]
-        if not cached:
-            raise ValueError("empty list")
-        _LIST_CACHE.set(name, cached)
-    return cached
-
-
 def _spamhaus(ip: str, asn: int | None) -> dict[str, Any]:
-    addr = ipaddress.ip_address(ip)
-    hit = next(((str(net), sbl) for net, sbl in _drop_list(f"drop_v{addr.version}") if addr in net), None)
-    return {
-        "status": "ok", "prefix": hit[0] if hit else None, "sbl": hit[1] if hit else None,
-        "asn": asn, "asnListed": asn in _drop_list("asndrop") if asn else None,
-    }
+    drop = intel.load_spamhaus_drop(f"drop_v{ipaddress.ip_address(ip).version}")
+    return {"status": "ok", **intel.match_spamhaus(ip, asn, drop, intel.load_spamhaus_drop("asndrop") if asn else None)}
 
 
 def _dns(name: str, kind: str) -> list[str]:

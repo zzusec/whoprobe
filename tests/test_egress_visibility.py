@@ -61,6 +61,7 @@ class PurityTests(OfflineTests):
         self.dnsbl = self.mock(intel, "_check_single_dnsbl", side_effect=TimeoutError)
         self.cidr = self.mock(intel, "load_cidr_list", return_value=None)
         self.asn = self.mock(intel, "fetch_asn_profile", return_value={})
+        self.drop = self.mock(intel, "load_spamhaus_drop", side_effect=TimeoutError)
 
     def inspect(self, ip=VISITOR):
         result = intel.inspect_ip_intelligence(ip, enable_active_443=False, enable_port_scan=False)
@@ -122,6 +123,23 @@ class PurityTests(OfflineTests):
         self.assertEqual(purity["bonuses"], [])
         self.cidr.assert_not_called()
 
+    def test_spamhaus_scores_new_evidence_once(self):
+        net = intel.ipaddress.ip_network
+        lists = {"drop_v4": [(net(PREFIX), "SBL1")], "drop_v6": [(net("2620:fe::/48"), "SBL2")], "asndrop": [64500]}
+        labels = lambda purity: {d["label"]: d["pts"] for d in purity["deductions"]}  # noqa: E731
+        self.assertEqual(self.inspect()[2]["spamhaus"]["status"], "unknown")
+        self.drop.side_effect = lists.__getitem__
+        _, purity, evidence = self.inspect("2620:fe::42")
+        self.assertEqual((labels(purity)["Spamhaus DROP 网段"], evidence["spamhaus"]["status"]), (15, "hit"))
+        # IPv4 网段已由 FireHOL Level 1 扣分时不重复
+        self.cidr.side_effect = lambda entry, *_: intel._parse_cidr_ranges(PREFIX) if entry["id"] == "firehol1" else None
+        self.sources["ipinfo"].return_value = {"id": "ipinfo", "name": "ipinfo", "country": "US", "asn": 64500, "flags": {}}
+        with patch.object(intel, "INTEL_CACHE", intel.SimpleTTLCache()):
+            _, purity, _ = self.inspect()
+        self.assertNotIn("Spamhaus DROP 网段", labels(purity))
+        self.assertEqual(labels(purity)["公开威胁网段命中"], 15)
+        self.assertEqual(labels(purity)["Spamhaus ASN-DROP"], 12)
+
     def test_full_coverage_and_only_evidence_backed_bonuses(self):
         for key, flags in self.flags.items():
             self.sources[key].return_value = {"id": key, "name": key, "country": "US", "asn": 7922, "flags": dict.fromkeys(flags, False)}
@@ -136,6 +154,7 @@ class PurityTests(OfflineTests):
         self.dnsbl.side_effect = lambda entry, *_: {**entry, "status": "ok", "listed": False}
         ranges = intel._parse_cidr_ranges("203.0.113.9")
         self.cidr.return_value = ranges
+        self.drop.side_effect = lambda name: [64500] if name == "asndrop" else [(intel.ipaddress.ip_network("203.0.113.0/24"), "SBL1")]
         _, purity, evidence = self.inspect()
         self.assertFalse(purity["uncertain"])
         self.assertEqual(purity["coverage"]["ratio"], 1)

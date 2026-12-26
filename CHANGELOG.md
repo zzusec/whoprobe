@@ -1,5 +1,11 @@
 # Changelog
 
+## [v7.9.21] - 2026-12-26
+
+- Spamhaus 计入纯净度评分：所属 ASN 在 ASN-DROP 名单扣 12 分；IP 在 DROP 网段扣 15 分，FireHOL Level 1 已命中同一批 IPv4 网段时不重复扣。名单下载失败记为未测，不扣分。
+
+---
+
 ## [v7.9.20] - 2026-12-26
 
 - 新增 6 项探针（194 → 200），均只展示、不参与评分：`rep_isc`（SANS ISC 攻击记录）、`rep_spamhaus`（Spamhaus DROP 与 ASN-DROP）、`rep_fcrdns`（反向域名双向核验）、`rep_keyed`（AbuseIPDB / GreyNoise / CrowdSec，配置密钥后启用）、`rep_devices`（同一出口近 7 天的设备种类数，取自现有访问记录，只返回计数）、`ja4h`（FoxIO JA4H，不输出含 Cookie 取值的 d 段）。

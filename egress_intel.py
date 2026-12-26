@@ -1990,6 +1990,40 @@ def _evidence_state(value: Any) -> str:
     return "hit" if value is True else "clear" if value is False else "unknown"
 
 
+SPAMHAUS_CACHE = SimpleTTLCache(maxsize=4, ttl_sec=43200.0)
+
+
+def load_spamhaus_drop(name: str) -> list[Any]:
+    """drop_v4 / drop_v6 返回 (网段, SBL 编号)，asndrop 返回 ASN；空名单视为下载异常。"""
+    cached = SPAMHAUS_CACHE.get(name)
+    if cached is None:
+        cached = []
+        for line in _http_text(f"https://www.spamhaus.org/drop/{name}.json", 5.0).splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if name == "asndrop" and "asn" in row:
+                cached.append(row["asn"])
+            elif "cidr" in row:
+                cached.append((ipaddress.ip_network(row["cidr"]), row.get("sblid")))
+        if not cached:
+            raise ValueError("empty list")
+        SPAMHAUS_CACHE.set(name, cached)
+    return cached
+
+
+def match_spamhaus(ip: str, asn: int | None, drop: list[Any] | None, asndrop: list[Any] | None) -> dict[str, Any]:
+    """缺少的名单返回 None（未测），不当作未命中。"""
+    addr = ipaddress.ip_address(ip)
+    hit = next(((str(net), sbl) for net, sbl in drop or [] if addr in net), None)
+    return {
+        "listed": None if drop is None else hit is not None,
+        "prefix": hit[0] if hit else None, "sbl": hit[1] if hit else None,
+        "asn": asn, "asnListed": asn in asndrop if asn and asndrop is not None else None,
+    }
+
+
 def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enable_port_scan: bool = False) -> dict[str, Any]:
     norm_ip, ip_ver = normalize_public_ip(target_ip)
     if not norm_ip or not ip_ver:
@@ -2028,10 +2062,12 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
     f_tor = _INTEL_POOL.submit(_fetch_onionoo, norm_ip, ip_ver)
     f_dnsbls = [_INTEL_POOL.submit(_check_single_dnsbl, entry, norm_ip, ip_ver) for entry in DNSBLS]
     f_cidrs = [_INTEL_POOL.submit(load_cidr_list, entry, 2.4) for entry in CIDR_LISTS] if ip_ver == 4 else []
+    f_drop = _INTEL_POOL.submit(load_spamhaus_drop, f"drop_v{ip_ver}")
+    f_asndrop = _INTEL_POOL.submit(load_spamhaus_drop, "asndrop")
     f_raw443 = _INTEL_POOL.submit(_probe_raw_tls_443, norm_ip) if enable_active_443 else None
     f_ports = _INTEL_POOL.submit(probe_exit_ports, norm_ip) if enable_port_scan else None
 
-    all_s1 = [*f_srcs, f_bgp, f_rdap, f_shodan, f_sfs, f_otx, f_tor, *f_dnsbls, *f_cidrs]
+    all_s1 = [*f_srcs, f_drop, f_asndrop, f_bgp, f_rdap, f_shodan, f_sfs, f_otx, f_tor, *f_dnsbls, *f_cidrs]
     if f_raw443 is not None:
         all_s1.append(f_raw443)
     if f_ports is not None:
@@ -2319,6 +2355,10 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
     pulses = (otx or {}).get("pulses")
     otx_state = _evidence_state(pulses > 0 if type(pulses) is int else None)
     _record("otx", "AlienVault OTX", "threat", "observed" if otx_state == "hit" and otx.get("benign") else otx_state)
+    spamhaus = match_spamhaus(norm_ip, primary_asn, _safe_res(f_drop), _safe_res(f_asndrop))
+    spamhaus_flags = (spamhaus["listed"], spamhaus["asnListed"])
+    _record("spamhaus", "Spamhaus DROP / ASN-DROP", "threat",
+            _evidence_state(True if True in spamhaus_flags else None if None in spamhaus_flags else False))
     _record("onionoo", "Tor Onionoo 出口", "threat", _evidence_state((onionoo or {}).get("torExit")))
 
     _record("rdap", "IP RDAP 注册资料", "assessment", "observed" if any(
@@ -2409,6 +2449,12 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
         threat_cidrs.sort(key=lambda x: x["pts"], reverse=True)
         c_pts = threat_cidrs[0]["pts"] + 2.0 * (len(threat_cidrs) - 1)
         _deduct("abuse", "公开威胁网段命中", c_pts, f"命中：{', '.join(c['name'] for c in threat_cidrs[:4])}")
+
+    # FireHOL Level 1 已收录 DROP 的 IPv4 网段，命中时不重复扣分。
+    if spamhaus["listed"] and not any(c["id"] == "firehol1" for c in cidr_hits):
+        _deduct("abuse", "Spamhaus DROP 网段", 15.0, " · ".join(filter(None, (spamhaus["prefix"], spamhaus["sbl"]))))
+    if spamhaus["asnListed"]:
+        _deduct("abuse", "Spamhaus ASN-DROP", 12.0, f"AS{primary_asn}")
 
     if otx and not otx.get("benign") and otx.get("pulses", 0) > 0:
         pc = otx["pulses"]

@@ -18,17 +18,18 @@ def sha(text):
 
 class ExtraTests(unittest.TestCase):
     def test_spamhaus_matches_prefix_and_asn(self):
-        lists = {"drop_v4": [(ipaddress.ip_network("1.10.16.0/20"), "SBL1")], "asndrop": [64500]}
-        with patch.object(rx, "_drop_list", side_effect=lists.__getitem__):
-            self.assertEqual(rx._spamhaus("1.10.16.5", 64500), {"status": "ok", "prefix": "1.10.16.0/20", "sbl": "SBL1", "asn": 64500, "asnListed": True})
-            clean = rx._spamhaus("8.8.8.8", None)
-            self.assertIsNone(clean["prefix"])
-            self.assertIsNone(clean["asnListed"])
+        drop = [(ipaddress.ip_network("1.10.16.0/20"), "SBL1")]
+        self.assertEqual(rx.intel.match_spamhaus("1.10.16.5", 64500, drop, [64500]),
+                         {"listed": True, "prefix": "1.10.16.0/20", "sbl": "SBL1", "asn": 64500, "asnListed": True})
+        clean = rx.intel.match_spamhaus("8.8.8.8", 15169, drop, [64500])
+        self.assertEqual((clean["listed"], clean["asnListed"]), (False, False))
+        unknown = rx.intel.match_spamhaus("8.8.8.8", 15169, None, None)
+        self.assertEqual((unknown["listed"], unknown["asnListed"]), (None, None))
 
     def test_empty_download_is_an_error_not_a_clean_result(self):
-        with patch.object(rx.intel, "_http_text", return_value='{"type":"metadata"}\n'), patch.object(rx, "_LIST_CACHE", rx.intel.SimpleTTLCache()):
+        with patch.object(rx.intel, "_http_text", return_value='{"type":"metadata"}\n'), patch.object(rx.intel, "SPAMHAUS_CACHE", rx.intel.SimpleTTLCache()):
             with self.assertRaises(ValueError):
-                rx._drop_list("drop_v4")
+                rx.intel.load_spamhaus_drop("drop_v4")
 
     def test_fcrdns(self):
         for forward, want in ((["8.8.4.4", "8.8.8.8"], True), (["1.1.1.1"], False)):

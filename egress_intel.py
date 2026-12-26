@@ -180,6 +180,7 @@ SOURCE_WEIGHTS: dict[str, dict[str, Any]] = {
     "ipinfo": {"flags": 1.3, "type": 1.3, "geo": 1.6},
     "ipapiis": {"flags": 0.95, "type": 0.95, "risk": 0.9, "geo": 1.0},
     "iplocate": {"flags": 0.9, "type": 0.85, "geo": 1.0},
+    "ipdata": {"flags": 0.9, "type": 0.9, "geo": 0.9},
     "ipquery": {"flags": 0.85, "type": 0.7, "risk": 0.65, "geo": 1.0},
     "ipapi": {"flags": 0.8, "type": 0.8, "geo": 1.0},
     "blackbox": {"flags": 0.6, "type": 0.6, "geo": 0.0},
@@ -201,6 +202,7 @@ GEO_FAMILY: dict[str, str] = {
     "ipinfo": "ipinfo",
     "ipapiis": "ipapiis",
     "ipquery": "ipquery",
+    "ipdata": "ipdata",
     "iplocate": "iplocate",
 }
 
@@ -668,6 +670,50 @@ def _src_freeipapi(ip: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 注册信息 (RDAP / RIPEstat / PeeringDB) & 威胁扫描源 (Shodan / SFS / OTX / Tor)
 # ---------------------------------------------------------------------------
+
+
+def _ipdata_config() -> tuple[str, str] | None:
+    """可选的自建 ipdata.co 查询端点；密钥随请求头发送，因此只接受 HTTPS。"""
+    url = os.environ.get("WHOPROBE_IPDATA_URL", "").strip().rstrip("/")
+    key = os.environ.get("WHOPROBE_IPDATA_KEY", "").strip()
+    return (url, key) if key and url.startswith("https://") else None
+
+
+def _src_ipdata(ip: str) -> dict[str, Any]:
+    cfg = _ipdata_config()
+    if not cfg:
+        raise ValueError("ipdata not configured")
+    d = _http_json(f"{cfg[0]}/{urllib.parse.quote(ip, safe=':')}", 2.5, {"Authorization": f"Bearer {cfg[1]}"})
+    if d.get("ip") != ip:
+        raise ValueError("ipdata mismatch")
+    # scope=network 是同网段其他 IP 的缓存，只有 ASN / 企业类型适用，单 IP 标记一律保持未知。
+    exact = d.get("scope") == "ip"
+    threat = d["threat"] if exact and isinstance(d.get("threat"), dict) else {}
+    kinds = {str(d.get(k) or "").lower() for k in ("asnType", "companyType")} - {""}
+    if "hosting" in kinds or threat.get("datacenter") is True:
+        hosting: bool | None = True
+    else:
+        hosting = False if kinds == {"isp"} else None
+    comp_type = {"isp": "residential", "hosting": "hosting", "business": "business", "education": "education",
+                 "government": "government", "banking": "business"}.get(str(d.get("companyType") or "").lower())
+    return {
+        "id": "ipdata",
+        "name": "ipdata.co",
+        "country": _cc(d.get("countryCode")),
+        "asn": _asn_num(d.get("asn")),
+        "org": d.get("org") or d.get("asName"),
+        "prefix": d.get("route"),
+        "companyType": comp_type,
+        "type": "hosting" if hosting else comp_type,
+        "flags": {
+            "vpn": _bool_or_none(threat.get("vpn")),
+            "proxy": _bool_or_none(threat.get("proxy")),
+            "tor": _bool_or_none(threat.get("tor")),
+            "relay": _bool_or_none(threat.get("relay")),
+            "hosting": hosting,
+            "abuser": _bool_or_none(threat.get("abuser")),
+        },
+    }
 
 
 def _fetch_bgp_origin(ip: str) -> dict[str, Any] | None:
@@ -1969,6 +2015,8 @@ def inspect_ip_intelligence(target_ip: str, enable_active_443: bool = True, enab
         ("ipleak", "MaxMind (ipleak)", _src_ipleak, ()),
         ("freeipapi", "FreeIPAPI (DB-IP)", _src_freeipapi, ("proxy",)),
     ]
+    if _ipdata_config():
+        source_specs.append(("ipdata", "ipdata.co", _src_ipdata, ("vpn", "proxy", "tor", "hosting", "abuser")))
     sources: list[dict[str, Any]] = []
 
     f_srcs = [_INTEL_POOL.submit(_query_source, sid, fn, norm_ip) for sid, _, fn, _ in source_specs]

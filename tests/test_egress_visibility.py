@@ -209,6 +209,17 @@ class PurityTests(OfflineTests):
         self.assertIsNone(consensus["hostname"])
         self.assertEqual(result["votes"]["hosting"]["of"], 0)
 
+    def test_ipdata_joins_only_when_configured(self):
+        source = self.mock(intel, "_src_ipdata", return_value={"id": "ipdata", "name": "ipdata.co", "flags": {"hosting": True}})
+        with patch.dict(intel.os.environ, {"WHOPROBE_IPDATA_URL": "", "WHOPROBE_IPDATA_KEY": ""}):
+            _, _, evidence = self.inspect()
+            self.assertNotIn("ipdata", evidence)
+            source.assert_not_called()
+        with patch.dict(intel.os.environ, {"WHOPROBE_IPDATA_URL": "https://pool.test", "WHOPROBE_IPDATA_KEY": "k"}):
+            result, _, evidence = self.inspect()
+        self.assertEqual(evidence["ipdata"]["checks"]["hosting"], "hit")
+        self.assertEqual(result["votes"]["hosting"]["by"], ["ipdata.co"])
+
     def test_geo_only_source_votes_on_country_but_never_as_a_clean_flag(self):
         self.sources["ipapiis"].return_value = {"id": "ipapiis", "name": "ipapi.is", "geoOnly": True, "country": "US", "flags": {}}
         result, _, evidence = self.inspect()
@@ -232,6 +243,27 @@ class SourceSchemaTests(OfflineTests):
             self.assertTrue(get.call_args.args[0].endswith("&key=k%261"))
         self.assertEqual((src["country"], src["type"], src["flags"]["hosting"]), ("DE", "hosting", True))
         self.assertNotIn("geoOnly", src)
+
+    def test_ipdata_network_scope_never_supplies_per_ip_flags(self):
+        reply = {"ip": VISITOR, "scope": "ip", "asn": "AS64500", "org": "Example", "route": PREFIX, "asnType": "isp",
+                 "companyType": "isp", "countryCode": "US",
+                 "threat": {"vpn": True, "proxy": False, "tor": False, "relay": False, "datacenter": False, "abuser": False}}
+        get = self.mock(intel, "_http_json", return_value=reply)
+        with patch.dict(intel.os.environ, {"WHOPROBE_IPDATA_URL": "https://pool.test/api/v1/ipdata/", "WHOPROBE_IPDATA_KEY": "k"}):
+            src = intel._src_ipdata(VISITOR)
+            self.assertEqual(get.call_args.args[0], f"https://pool.test/api/v1/ipdata/{VISITOR}")
+            self.assertEqual(get.call_args.args[2], {"Authorization": "Bearer k"})
+            self.assertEqual((src["flags"]["vpn"], src["flags"]["proxy"], src["flags"]["hosting"], src["asn"]), (True, False, False, 64500))
+            get.return_value = {**reply, "scope": "network", "asnType": "hosting"}  # 即使误带 threat 也不采用
+            src = intel._src_ipdata(VISITOR)
+            self.assertEqual([src["flags"][k] for k in ("vpn", "proxy", "tor", "abuser")], [None] * 4)
+            self.assertTrue(src["flags"]["hosting"])
+            get.return_value = {**reply, "ip": "9.9.9.43"}
+            with self.assertRaises(ValueError):
+                intel._src_ipdata(VISITOR)
+        for env in ({"WHOPROBE_IPDATA_URL": "http://pool.test", "WHOPROBE_IPDATA_KEY": "k"}, {"WHOPROBE_IPDATA_URL": "https://pool.test", "WHOPROBE_IPDATA_KEY": ""}):
+            with patch.dict(intel.os.environ, env):
+                self.assertIsNone(intel._ipdata_config())
 
     def test_country_names_and_registry_aliases(self):
         for name, code in (("United States", "US"), ("Hong Kong", "HK"), ("Türkiye", "TR"), ("Turkey", "TR"),

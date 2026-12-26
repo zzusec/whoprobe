@@ -1,5 +1,11 @@
 # Changelog
 
+## [v7.9.17] - 2026-12-26
+
+- 新增可选的第 9 个情报源 ipdata.co，经自建代理池的只读接口查询（`WHOPROBE_IPDATA_URL`、`WHOPROBE_IPDATA_KEY`）。未配置时行为不变；命中同网段缓存时只采用 ASN 与企业类型，不采用 VPN、代理、Tor 等单 IP 标记。启用后，被查询的公网 IP 会发送给该端点与 ipdata.co。
+
+---
+
 ## [v7.9.16] - 2026-12-26
 
 - 修正指纹口径并用 FoxIO 官方 pcap 与 RFC 7541 示例核对：`JA4T` 逐个计入 EOL 填充、缺失的 MSS/窗口缩放写作 `00`（macOS 与部分旧系统的指纹会变化）；`JA4` 按规范处理单字符及非 ASCII ALPN、按扩展是否存在判断 SNI、忽略签名算法中的 GREASE；Akamai HTTP/2 指纹第三段只计独立 `PRIORITY` 帧，Chrome 哈希现与公开库一致（`52d84b11…`）；修正 HPACK Huffman 表 7 个符号的码长。

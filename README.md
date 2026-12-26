@@ -125,6 +125,9 @@ sudo systemctl edit who-probe
 # [Service]
 # Environment=WHOPROBE_IPAPIIS_KEY=...
 # Environment=WHOPROBE_IPLOCATE_KEY=...
+# 可选第 9 源 ipdata.co，经自建代理池的只读接口查询（仅 HTTPS）：
+# Environment=WHOPROBE_IPDATA_URL=https://<代理池域名>/api/v1/ipdata
+# Environment=WHOPROBE_IPDATA_KEY=...
 ```
 
 ### 3. 配置 Nginx 反向代理

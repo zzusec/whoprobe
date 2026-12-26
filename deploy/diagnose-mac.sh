@@ -1,0 +1,55 @@
+#!/bin/bash
+# Read-only remote diagnostics for macOS Bash 3.2.
+set -euo pipefail
+
+DEFAULT_TARGET=root@100.75.58.83
+target=
+ssh_args=(-T -o ConnectTimeout=12 -o ServerAliveInterval=15)
+
+usage() {
+  cat <<EOF
+用法：bash $0 [-p 端口] [-i 私钥路径] [-J 跳板机] [用户@主机或 SSH 别名]
+默认目标：$DEFAULT_TARGET。只读检查 systemd 服务和常见代码目录。
+EOF
+}
+
+die() { echo "错误：$*" >&2; exit 1; }
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    -p|-i|-J)
+      [ "$#" -ge 2 ] || die "$1 缺少参数"
+      ssh_args+=("$1" "$2")
+      shift ;;
+    -*) die "未知选项：$1" ;;
+    *) [ -z "$target" ] || die "只能指定一台服务器"; target=$1 ;;
+  esac
+  shift
+done
+target=${target:-$DEFAULT_TARGET}
+
+command -v ssh >/dev/null || die "找不到 ssh"
+remote='
+set -u
+unit=who-probe
+echo "=== who-probe 服务属性 ==="
+systemctl show "$unit" -p LoadState -p ActiveState -p SubState -p FragmentPath -p WorkingDirectory -p MainPID --no-pager 2>&1 || true
+pid=$(systemctl show "$unit" -p MainPID --value 2>/dev/null || true)
+case "$pid" in
+  ""|0|*[!0-9]*) ;;
+  *) echo "=== 服务进程目录 ==="; readlink -f "/proc/$pid/cwd" 2>/dev/null || true ;;
+esac
+echo "=== 匹配的 systemd 服务 ==="
+systemctl list-unit-files --type=service --no-legend 2>/dev/null | grep -iE "who|probe" || echo "未找到名称含 who 或 probe 的服务"
+echo "=== 常见目录中的 probe.py ==="
+for base in /opt /srv /var/www /root /home /usr/local; do
+  if [ -d "$base" ]; then
+    find "$base" -maxdepth 5 -type f -name probe.py -print 2>/dev/null
+  fi
+done
+'
+printf -v remote_q '%q' "$remote"
+
+echo "只读检查服务器：$target"
+ssh "${ssh_args[@]}" "$target" \
+  "if [ \"\$(id -u)\" = 0 ]; then exec bash -c $remote_q; else exec sudo -n bash -c $remote_q; fi"

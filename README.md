@@ -176,6 +176,15 @@ bash /tmp/whoprobe-publish-mac.sh -p 2222
 
 发布前会检查服务路径、现有版本、自有文件改动及后端自测。Git 部署要求服务器在干净的 `main` 分支且提交属于 GitHub main；普通目录部署只更新已纳入版本的 Python 和静态文件。两种方式都保留服务器配置及数据，更新后检查回环源站的探针接口与静态脚本；重启或检查失败会恢复旧版。公网页面和脚本也会做版本验证。脚本从 GitHub 拉取 main，Mac 不需要已有 WhoProbe 克隆。
 
+若预检报告服务目录无效，可先运行只读诊断脚本收集 systemd 属性和常见安装路径：
+
+```bash
+curl -fsSLo /tmp/whoprobe-diagnose-mac.sh https://raw.githubusercontent.com/zzusec/whoprobe/main/deploy/diagnose-mac.sh
+bash /tmp/whoprobe-diagnose-mac.sh
+```
+
+默认目标为 `root@100.75.58.83`，也支持与发布脚本相同的 SSH 端口、私钥、跳板机和目标参数。
+
 ---
 
 ## Docker 部署

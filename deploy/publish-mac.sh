@@ -2,7 +2,7 @@
 # macOS 自带 Bash 3.2 即可；也可单独下载本文件运行。
 set -euo pipefail
 
-DEFAULT_TARGET=root@146.235.216.70
+DEFAULT_TARGET=root@100.84.185.29
 target=
 mode=publish
 site=${SITE:-https://who.llkan.com/who/}

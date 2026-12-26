@@ -166,7 +166,7 @@ curl -fsSLo /tmp/whoprobe-publish-mac.sh https://raw.githubusercontent.com/zzuse
 bash /tmp/whoprobe-publish-mac.sh --check
 ```
 
-预检通过后发布。默认目标为 `root@146.235.216.70`；也可填写 SSH 别名或 `用户@主机`。脚本使用 Mac 的 `~/.ssh/config` 与密钥，并支持 `-p 端口`、`-i 私钥`、`-J 跳板机`：
+预检通过后发布。默认目标为 `root@100.84.185.29`；也可填写 SSH 别名或 `用户@主机`。脚本使用 Mac 的 `~/.ssh/config` 与密钥，并支持 `-p 端口`、`-i 私钥`、`-J 跳板机`：
 
 ```bash
 bash /tmp/whoprobe-publish-mac.sh
@@ -183,7 +183,7 @@ curl -fsSLo /tmp/whoprobe-diagnose-mac.sh https://raw.githubusercontent.com/zzus
 bash /tmp/whoprobe-diagnose-mac.sh
 ```
 
-默认目标为 `root@100.75.58.83`，也支持与发布脚本相同的 SSH 端口、私钥、跳板机和目标参数。
+默认目标为 `root@100.84.185.29`，也支持与发布脚本相同的 SSH 端口、私钥、跳板机和目标参数。
 
 ---
 

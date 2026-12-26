@@ -2,7 +2,7 @@
 # Read-only remote diagnostics for macOS Bash 3.2.
 set -euo pipefail
 
-DEFAULT_TARGET=root@100.75.58.83
+DEFAULT_TARGET=root@100.84.185.29
 target=
 ssh_args=(-T -o ConnectTimeout=12 -o ServerAliveInterval=15)
 

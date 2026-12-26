@@ -45,6 +45,7 @@ if str(BASE_DIR) not in sys.path:
 import whoprobe_admin_store as admin_store  # noqa: E402
 import egress_intel  # noqa: E402
 import geo_verify  # noqa: E402
+import rep_extra  # noqa: E402
 import share_store  # noqa: E402
 import visibility  # noqa: E402
 import visibility_dns  # noqa: E402
@@ -2906,7 +2907,20 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
             if target_public is None:
                 self._send_json({"ok": False, "error": "invalid-or-private-ip"})
                 return
-            self._send_json(geo_verify.verify(target_public, lookup_ip_geo(target_public)))
+            geo = lookup_ip_geo(target_public)
+            f_extra = _GEO_POOL.submit(rep_extra.collect, target_public, egress_intel._asn_num(geo.get("asn")))
+            out = geo_verify.verify(target_public, geo)
+            try:
+                out["extra"] = f_extra.result(timeout=10.0)
+            except Exception:
+                out["extra"] = None
+            out["devices"] = None
+            if ADMIN_STORE is not None:
+                try:
+                    out["devices"] = ADMIN_STORE.device_diversity(target_public)
+                except Exception:
+                    pass
+            self._send_json(out)
             return
 
         # 1c) 轻量批量候选 IP 归属与运营商核验接口 (消除原生双栈 IPv6 与 5G CGNAT STUN/分流误报)
@@ -3001,6 +3015,10 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
                 "connection": connection,
                 "packet": packet,
                 "headerOrder": header_order,
+                "ja4h": rep_extra.ja4h(
+                    self.command, connection.get("httpVersion") or "",
+                    [(k, v) for k, v in self.headers.items() if k.lower() not in internal_hdrs],
+                ),
                 "headers": visible_headers,
                 "proxyHeaders": proxy_hdrs,
                 # 兼容旧版调用字段

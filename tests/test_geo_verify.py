@@ -94,7 +94,7 @@ class EndpointTests(unittest.TestCase):
     def test_other_ips_need_token_and_cross_site_is_refused(self):
         base = "/api/who/geo-verify"
         with patch.object(probe.geo_verify, "verify", return_value={"ok": True}) as verify, \
-                patch.object(probe, "lookup_ip_geo", return_value={}), patch.object(probe, "QUERY_TOKEN", "q" * 32):
+                patch.object(probe, "lookup_ip_geo", return_value={}), patch.object(probe.rep_extra, "collect", return_value={}), patch.object(probe, "QUERY_TOKEN", "q" * 32):
             for path, headers, want in (
                 (base + "?ip=1.1.1.1", (), 401), (base + "?ip=nope", (), 401),
                 (base, [("Sec-Fetch-Site", "cross-site")], 403),

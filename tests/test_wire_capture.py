@@ -58,6 +58,7 @@ def handler(headers=(), *, peer=("127.0.0.1", 50234), local=("127.0.0.1", 8899))
     h.connection = SimpleNamespace(getsockname=lambda: local)
     h.server = SimpleNamespace()
     h.request_version = "HTTP/1.1"
+    h.command = "GET"
     h._send_json = Mock()
     return h
 

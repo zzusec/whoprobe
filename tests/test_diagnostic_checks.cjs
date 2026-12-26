@@ -1008,6 +1008,13 @@ test("geo verification stays a clue: unmeasured results are never shown as confl
   api.geoVerify({ ok: true, targetIp: "8.8.4.4", geofeed: { status: "none" }, ranging: { verdict: "no_reply", samples: [] } });
   assert.equal(api.read("rep_geofeed"), "该网段未发布");
   assert.equal(api.read("rep_ranging"), "IP 不回应 ping");
+  const extra = { isc: { status: "error" }, spamhaus: { status: "ok", prefix: "1.10.16.0/20", asn: 1, asnListed: false }, fcrdns: { status: "ok", ptr: "a.test", confirmed: false }, keyed: [] };
+  api.geoVerify({ ok: true, targetIp: "8.8.4.4", extra, devices: { days: 7, kinds: 6 } });
+  assert.equal(api.read("rep_isc"), "未测出");
+  assert.equal(api.read("rep_spamhaus"), "命中 网段 1.10.16.0/20");
+  assert.equal(api.read("rep_fcrdns"), "正向解析不一致 · a.test");
+  assert.equal(api.read("rep_keyed"), "未配置密钥");
+  assert.equal(api.read("rep_devices"), "近 7 天 6 种设备");
   api.geoVerify(null);
   assert.equal(api.read("rep_ranging"), "未测出");
 });

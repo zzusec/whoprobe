@@ -461,6 +461,21 @@ class AdminStore:
             self._conn.commit()
         return True
 
+    def device_diversity(self, ip: str, days: int = 7) -> dict[str, int]:
+        """同一出口近期出现过的设备种类数；只返回计数，不暴露其他访客的任何字段。"""
+        since = int(time.time()) - days * 86400
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT os, browser, tcp_os FROM visits WHERE ip=? AND event='scan' AND ts>=? LIMIT 500",
+                (_clean_str(ip, 64), since),
+            ).fetchall()
+        # 去掉版本号：同一设备升级浏览器不应算作新设备；排除命令行与爬虫
+        kinds = {
+            tuple(re.sub(r"[\d.]+", "", str(v)).strip() for v in row)
+            for row in rows if row[0] not in ("Bot / CLI", "未知系统")
+        }
+        return {"days": days, "kinds": len(kinds)}
+
     def get_overview(
         self,
         days: int = 30,

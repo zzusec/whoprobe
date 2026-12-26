@@ -189,7 +189,7 @@
   const getText = (url, ms = 5500) =>
     fetch(url, { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(ms) }).then(r => r.ok ? r.text() : Promise.reject(new Error(r.status)));
 
-  /* ---------- 8 Groups & 194 Genuine Probes Catalog ---------- */
+  /* ---------- 8 Groups & 200 Genuine Probes Catalog ---------- */
   const GROUPS = [
     ["net", "服务端与协议栈透视", "由服务端网卡 AF_PACKET 旁路抓包、主动 :443 反向握手与微脉冲时序直接读取，JS 插件无法伪造"],
     ["rep", "出口信誉、BGP 路由与黑名单情报", "融合 8 源欺诈库加权几率投票、RDAP 租赁/广播核验、12 项 DNSBL、15 项威胁段与同 /24 脏邻居连坐"],
@@ -201,7 +201,7 @@
     ["fp", "跨站指纹与无痕留痕追踪", "综合指纹、跨浏览器物理硬件码、无状态 ETag 缓存追踪与亚像素渲染哈希"]
   ];
 
-  // [id, group, title, maskSensitive, whyDesc] — Exactly 194 probes
+  // [id, group, title, maskSensitive, whyDesc] — Exactly 200 probes
   const SNIFFERS = [
     // Group 1: net (29)
     ["ip", "net", "当前连接出口 IP", true, "服务端 TCP Socket 与反向代理直接看到的客户端公网地址及 IP 协议版本。"],
@@ -241,7 +241,7 @@
     ["lan", "net", "WebRTC 局域网地址与 mDNS", true, "读取 ICE Host 候选：现代浏览器通常用随机 .local (mDNS) 隐藏内网 IP，旧环境或特殊设置会直接暴露。"],
     ["v6mac", "net", "IPv6 EUI-64 格式线索", true, "检查地址低 64 位是否符合从 MAC 派生的 EUI-64 格式。仅凭这一模式无法识别设备所有者或物理网卡。"],
 
-    // Group 2: rep (13) — Multi-Source Egress Reputation, BGP/RDAP & Dirty Neighbours
+    // Group 2: rep (18) — Multi-Source Egress Reputation, BGP/RDAP & Dirty Neighbours
     ["rep_score", "rep", "出口 IP 纯净度评分与加扣分账单", false, "基准 92 分 + 最高 10 分原生安全奖励 − 五维封顶扣分（匿名化/黑名单/同段邻居/机房租赁/广播分歧），输出 S~F 纯净度等级。"],
     ["rep_votes", "rep", "8 源欺诈库加权几率投票", false, "融合 ipapi.is、IPQuery、IPLocate、Blackbox、ip-api、IPinfo 等最多 8 源做上游去重与加权对数几率融合 E = H/(H+N)。"],
     ["rep_native", "rep", "原生 IP vs 广播 IP 与定位共识", false, "交叉比对 RIR/RDAP 注册国家与多库地理位置共识度，识别跨国 BGP 宣告的「广播 IP」。"],
@@ -255,6 +255,11 @@
     ["rep_dnsbl", "rep", "12 项 DoH 实时黑名单与代理特征码", false, "通过加密 DoH 实时核验 Spamhaus ZEN、Barracuda、SpamCop、SORBS 及 DroneBL 开放代理特征码（免疫本地 Fake-IP 污染）。"],
     ["rep_cidr", "rep", "15 项公开威胁网段与 X4BNet 命中", false, "在服务端内存二分检索 FireHOL L1/L2、IPsum ≥3、DShield、ET Compromised 与 X4BNet 机房/VPN 网段集。"],
     ["rep_neigh", "rep", "同 /24 C 段脏邻居与全 ASN 滥用密度", false, "统计同一 /24 网段内其余 255 个邻居近期上榜个数，并按全网路由空间基线折算所属 ASN 每万地址滥用密度倍数。"],
+    ["rep_isc", "rep", "SANS ISC 攻击记录 (DShield)", false, "查询 SANS 互联网风暴中心的传感器网络是否收到过来自该 IP 的攻击。"],
+    ["rep_spamhaus", "rep", "Spamhaus DROP 网段与 ASN", false, "核对 Spamhaus DROP 与 ASN-DROP 名单，收录被劫持或由犯罪团伙控制的网段和自治系统。"],
+    ["rep_fcrdns", "rep", "反向域名双向核验 (FCrDNS)", true, "PTR 域名再正向解析，确认能回到同一 IP。PTR 可随意填写，只有双向一致才可信。"],
+    ["rep_keyed", "rep", "AbuseIPDB · GreyNoise · CrowdSec", false, "需要各自密钥的滥用与扫描情报，未配置则不查询。"],
+    ["rep_devices", "rep", "同一出口设备多样性", false, "近 7 天本站从该 IP 见过的系统与浏览器组合数。共享代理通常较多，公司、学校和运营商 CGNAT 也会较多。"],
 
     // Group 3: exit (11)
     ["ex_self", "exit", "本站直连出口（当前节点）", true, "访问当前部署服务器时看到的公网出口 IP 与归属。"],
@@ -282,6 +287,7 @@
     ["proxyhdr", "hdr", "代理转发头与 HTTPS 中间人注入", false, "TLS 已在本站终止，浏览器原生绝不会发送 Via / Forwarded / 预置 X-Forwarded-For 跳数 / CF-Worker 等头；一旦出现，说明请求经过了 HTTPS 解密代理、企业网关、杀软 Web 防护或 Cloudflare Worker 反代。"],
     ["h_lfmt", "hdr", "Accept-Language q 权重格式核验", false, "校验 HTTP 语言头 q 权重是否严格递减、格式合法，且不含 JS navigator.languages 之外的语种——ModHeader 类插件或中间层改写语言头时常在此露馅。"],
     ["chgrease", "hdr", "Sec-CH-UA GREASE 品牌算法校验", false, "Chromium 以主版本号为种子生成 \"Not?A?Brand\" 伪品牌与版本（8 / 99 / 24）；改 UA 工具与指纹浏览器常沿用旧格式或乱填，本探针按算法复算并比对 HTTP 头与 JS userAgentData。"],
+    ["ja4h", "hdr", "请求头指纹 (JA4H)", false, "按 FoxIO JA4H 计算请求方法、协议、头名顺序与 Cookie 名称。不含 Cookie 取值段；头名顺序由前置反代转发。"],
 
     // Group 5: loc (11)
     ["langs", "loc", "navigator.languages 语言列表", false, "JS 读取的浏览器首选与备选语言全列表，反映用户日常阅读语种。"],
@@ -1301,7 +1307,7 @@
     }
     $$("[data-ck]").forEach(el => { CHECK_EL[el.dataset.ck] = el; });
 
-    // 4. Category Tabs & 194 Sniffer Explorer Rows
+    // 4. Category Tabs & 200 Sniffer Explorer Rows
     const tabsBox = $("#groupTabs");
     if (tabsBox) {
       const counts = {};
@@ -2186,9 +2192,11 @@
       const why = data?.error === "token_required" ? "查询其他 IP 需要 Token" : "未测出";
       setNA("rep_geofeed", why);
       setNA("rep_ranging", why);
+      renderRepExtra(null, "", why);
       return;
     }
     const tag = ip ? `[查 ${data.targetIp}] ` : "";
+    renderRepExtra(data, tag);
     const located = (ip ? R.extIntel : R.intel)?.consensus?.country || "";
     const gf = data.geofeed || {};
     if (gf.status === "ok") {
@@ -2217,6 +2225,38 @@
       tone: label[1],
       why: (rg.samples || []).map(s => `${s.city} (${s.cc}): ${s.ms == null ? "无回应" : s.ms + " ms"}`).join("\n")
     });
+  }
+
+  const EXTRA_IDS = ["rep_isc", "rep_spamhaus", "rep_fcrdns", "rep_keyed", "rep_devices"];
+  function renderRepExtra(data, tag, why) {
+    const x = data?.extra;
+    if (!x) {
+      EXTRA_IDS.forEach(id => setNA(id, why || "未测出"));
+      if (!data?.ok) return;
+    } else {
+      const isc = x.isc || {}, sh = x.spamhaus || {}, fc = x.fcrdns || {}, keyed = x.keyed || [];
+      if (isc.status !== "ok") setNA("rep_isc", isc.status === "unsupported" ? "不支持 IPv6" : "未测出");
+      else setProbe("rep_isc", `${tag}${isc.attacks ? `攻击目标 ${isc.attacks} 个 · 报告 ${isc.reports} 条${isc.lastDate ? " · 最近 " + isc.lastDate : ""}` : "无攻击记录"}`, {
+        tone: isc.attacks ? "warn" : "ok", why: (isc.feeds || []).join("、")
+      });
+      if (sh.status !== "ok") setNA("rep_spamhaus", "未测出");
+      else {
+        const hits = [sh.prefix && `网段 ${sh.prefix}`, sh.asnListed && `AS${sh.asn}`].filter(Boolean);
+        setProbe("rep_spamhaus", `${tag}${hits.length ? "命中 " + hits.join(" · ") : "未命中"}`, { tone: hits.length ? "bad" : "ok", why: sh.sbl || "" });
+      }
+      if (fc.status !== "ok") setNA("rep_fcrdns", "未测出");
+      else if (!fc.ptr) setNA("rep_fcrdns", "没有反向域名");
+      else setProbe("rep_fcrdns", `${tag}${fc.confirmed ? "双向一致" : "正向解析不一致"} · ${fc.ptr}`, { tone: fc.confirmed ? "ok" : "neutral" });
+      if (!keyed.length) setNA("rep_keyed", "未配置密钥");
+      else setProbe("rep_keyed", tag + keyed.map(k => `${k.name} ${
+        k.status === "unseen" ? "无记录" : k.status === "quota" ? "额度已用尽" : k.status !== "ok" ? "未测出" : k.score != null ? `${k.score}% · ${k.reports ?? 0} 次举报` : k.label || "未知"}`).join(" · "), {
+        tone: keyed.some(k => k.bad) ? "warn" : keyed.every(k => k.bad === false) ? "ok" : "neutral"
+      });
+    }
+    const dv = data.devices;
+    if (!dv) setNA("rep_devices", "未启用访问记录");
+    else if (!dv.kinds) setNA("rep_devices", "近 7 天无记录");
+    else setProbe("rep_devices", `${tag}近 ${dv.days} 天 ${dv.kinds} 种设备`, { tone: dv.kinds >= 5 ? "warn" : dv.kinds >= 3 ? "neutral" : "ok" });
   }
 
   async function probeIntel() {
@@ -5000,8 +5040,11 @@
     if (!srv || !srv.headers) {
       setNA("proxyhdr", "服务端观测接口未返回");
       setNA("h_lfmt", "服务端观测接口未返回");
+      setNA("ja4h", "服务端观测接口未返回");
       return;
     }
+    if (srv.ja4h) setProbe("ja4h", srv.ja4h);
+    else setNA("ja4h", "未取得 HTTP 版本");
     const ph = srv.proxyHeaders;
     if (!ph) {
       setNA("proxyhdr", "服务端版本未提供代理头分析");
@@ -8852,7 +8895,7 @@
       const masked = document.body.classList.contains("is-masked");
       const pur = R.intel?.purity;
       const lines = [
-        `【WhoProbe v7.7 · 194项全栈指纹与出口信誉体检报告】`,
+        `【WhoProbe v7.7 · 200项全栈指纹与出口信誉体检报告】`,
         `伪装健康度: ${R.score ?? "--"}/100 (等级 ${R.grade || "-"}) · 暴露破绽: ${R.totalIssues ?? 0} 处`,
         `出口纯净度: ${pur ? `${pur.score}/100 (${pur.grade} 级)` : "--"} · 脏邻居: ${R.intel?.cidr?.neighbours?.dirtyCount ?? 0} 个`,
         `推断设备: ${R.osLabel || "-"} · ${R.browserLabel || "-"} · 屏幕 ${R.physScreen || "-"} @ ${R.hz || 60}Hz`,
@@ -8893,7 +8936,7 @@
           ? Object.fromEntries(Object.entries(R.values || {}).map(([k, v]) => [k, SNIFFER_MAP[k]?.mask ? "[MASKED]" : v]))
           : R.values
       };
-      copyText(JSON.stringify(payload, null, 2), "已复制 194 项完整 JSON 数据");
+      copyText(JSON.stringify(payload, null, 2), "已复制 200 项完整 JSON 数据");
     });
 
     $("#btnCopyUrl")?.addEventListener("click", () => copyText(location.href, "已复制页面链接"));
@@ -8923,7 +8966,7 @@
       if (val) copyText(val, "已复制 Markdown 签名徽章代码");
     });
 
-    // Rerun all 194 probes (or navigate to live self-test if viewing a shared snapshot)
+    // Rerun all 200 probes (or navigate to live self-test if viewing a shared snapshot)
     $("#btnRerun")?.addEventListener("click", () => {
       if (R.isSharedView) {
         location.href = "./";
@@ -9121,7 +9164,7 @@
 
   async function openOrCreateShareModal() {
     if (!R.finished) {
-      showToast("请等待 194 项探针确认完成后再生成分享链接");
+      showToast("请等待 200 项探针确认完成后再生成分享链接");
       return;
     }
     if (R.shareResult) {

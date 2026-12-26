@@ -10,7 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY probe.py ./probe.py
-COPY egress_intel.py geo_verify.py ./
+COPY egress_intel.py geo_verify.py rep_extra.py ./
 COPY whoprobe_admin_store.py share_store.py visibility.py visibility_dns.py ./
 COPY static ./static
 

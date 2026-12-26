@@ -26,12 +26,12 @@ Linux 抓包用 IPv4/IPv6 的 TCP 四元组匹配，默认只信回环反代的�
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20(Zero%20Deps)-3776AB.svg)](./probe.py)
-[![Probes](https://img.shields.io/badge/Probes-194%20L3--L7-10b981.svg)](#8-大观测层与-194-项真实探针)
+[![Probes](https://img.shields.io/badge/Probes-200%20L3--L7-10b981.svg)](#8-大观测层与-200-项真实探针)
 [![Anti-Detect Checks](https://img.shields.io/badge/Cross--Layer%20Checks-24-ef4444.svg)](#24-项跨层伪装与信誉交叉核验)
 
 > **WhoProbe v7.7** 是一款**零第三方 Python 依赖**的全栈（L3 网络包头 → L4 传输与内核时钟 → QUIC Initial `JA4Q` 与 HTTP/2 Akamai 原始帧 → 主动 `:443` 反向证书验真 → 多源 BGP/RIR/DNSBL 出口信誉 → 浏览器图形/硬件/多界防篡改运行时）指纹与代理伪装自检平台，内置 **Speedtest 风格零 IP 隐私脱敏分享短链 (`/r/<id>`) 与动态 SVG 结果徽章 (`/r/<id>.svg`)**。
 >
-> **English Summary**: Zero-dependency Python + vanilla JS L3–L7 browser, protocol-stack & multi-source egress reputation inspector. Combines passive Linux `AF_PACKET` BPF sniffing (`TCP SYN` TTL/Window/MSS/MTU/`JA4T`/DF/IPID + `TSval` kernel `Hz` stateless SYN-spoof detection + `TLS ClientHello` `JA4`/`JA3`/GREASE/PQ-KEM/ECH + cross-connection extension permutation check), RFC 9001 `QUIC v1/v2 Initial` decryption (`JA4Q` + `quic_transport_parameters`), raw HTTP/2 Akamai frame fingerprinting, server-initiated RFC 6455 WebSocket `Ping/Pong` RTT, active `:443` VLESS-Reality stolen-certificate back-probing, 8-source weighted log-odds IP intelligence, BGP/RDAP/PeeringDB fake-ISP & lease detection, 12 DoH DNSBLs + 15 CIDR netsets + `/24` dirty-neighbour scoring, 6 business scenario suitability meters, live proxy-port back-scan, 18-region speed-of-light RTT triangulation, big-vendor anti-bot parity checks (BotD / CreepJS / Akamai / TikTok lists), 5-realm cross-checks (Main / iframe / Worker / SharedWorker / ServiceWorker), 194 client/server probes, and Speedtest-style zero-IP shareable snapshot links (`/r/<id>` & `/r/<id>.svg`).
+> **English Summary**: Zero-dependency Python + vanilla JS L3–L7 browser, protocol-stack & multi-source egress reputation inspector. Combines passive Linux `AF_PACKET` BPF sniffing (`TCP SYN` TTL/Window/MSS/MTU/`JA4T`/DF/IPID + `TSval` kernel `Hz` stateless SYN-spoof detection + `TLS ClientHello` `JA4`/`JA3`/GREASE/PQ-KEM/ECH + cross-connection extension permutation check), RFC 9001 `QUIC v1/v2 Initial` decryption (`JA4Q` + `quic_transport_parameters`), raw HTTP/2 Akamai frame fingerprinting, server-initiated RFC 6455 WebSocket `Ping/Pong` RTT, active `:443` VLESS-Reality stolen-certificate back-probing, 8-source weighted log-odds IP intelligence, BGP/RDAP/PeeringDB fake-ISP & lease detection, 12 DoH DNSBLs + 15 CIDR netsets + `/24` dirty-neighbour scoring, 6 business scenario suitability meters, live proxy-port back-scan, 18-region speed-of-light RTT triangulation, big-vendor anti-bot parity checks (BotD / CreepJS / Akamai / TikTok lists), 5-realm cross-checks (Main / iframe / Worker / SharedWorker / ServiceWorker), 200 client/server probes, and Speedtest-style zero-IP shareable snapshot links (`/r/<id>` & `/r/<id>.svg`).
 
 ---
 
@@ -54,7 +54,7 @@ Linux 抓包用 IPv4/IPv6 的 TCP 四元组匹配，默认只信回环反代的�
 ```mermaid
 flowchart LR
   subgraph Client["访问者浏览器 (零权限弹窗)"]
-    JS["194 项并发探针引擎\n图形/GPU 着色器尾数/压缩纹理核验\nWASM SIMD & JIT 加速曲线微基准\n五界沙箱 (Worker/Shared/SW/iframe)\n四维 RTT (TCP/WS Pong/HTTP/UDP) 测绘"]
+    JS["200 项并发探针引擎\n图形/GPU 着色器尾数/压缩纹理核验\nWASM SIMD & JIT 加速曲线微基准\n五界沙箱 (Worker/Shared/SW/iframe)\n四维 RTT (TCP/WS Pong/HTTP/UDP) 测绘"]
   end
 
   subgraph Edge["Linux 部署节点 (零侵入共享 443)"]
@@ -133,6 +133,10 @@ sudo systemctl edit who-probe
 # 可选：Globalping 多地反向测距。启用后访客与被查询的公网 IP 会发送给 Globalping；匿名额度每小时 250 次，每个 IP 约用 6–7 次
 # Environment=WHOPROBE_GLOBALPING=1
 # Environment=WHOPROBE_GLOBALPING_TOKEN=...
+# 可选：AbuseIPDB / GreyNoise / CrowdSec，配置后被查询的公网 IP 会发送给对应服务
+# Environment=WHOPROBE_ABUSEIPDB_KEY=...
+# Environment=WHOPROBE_GREYNOISE_KEY=...
+# Environment=WHOPROBE_CROWDSEC_KEY=...
 ```
 
 ### 3. 配置 Nginx 反向代理
@@ -157,14 +161,14 @@ SNIFF_IFACE=ens5 docker compose --profile sniffer up -d whoprobe-sniffer
 
 ---
 
-## 8 大观测层与 194 项真实探针
+## 8 大观测层与 200 项真实探针
 
 | 观测分层 | 探针数 | 核心检测项代表 |
 | :--- | :---: | :--- |
 | **1. 网络与协议栈 (`net`)** | 36 | 出口 IP、地理位置与坐标、ASN/ISP、出口类型、`TCP SYN→TLS` 物理握手 RTT、**服务端主动 RFC 6455 控制帧 Ping→Pong 测距 (`wsping`)**、6 脉冲微突发粘包与抖动 (`muxjitter`)、IPv4 `DF`/`IPID`/`ECN` 与 `TSval` 内核时钟频率 (`ipquirk`)、`:443` Reality 偷证书反向验真 (`reality443`)、出口 17 个代理/VPN/远控端口实时回扫 (`portscan`)、被动 TCP OS 推断、`JA4T`、MTU 隧道特征、`JA4` / `JA3` + GREASE、**跨连接 TLS 扩展随机洗牌与 PSK 验真 (`tlsperm`)**、ALPS \& 证书压缩、`X25519MLKEM768`、`ECH`、HTTP 头序哈希、服务端 HTTP/2 Akamai 原始帧指纹 (`h2akamai`)、QUIC/H3、**RFC 9001 QUIC Initial 解密与 `JA4Q` 传输参数 (`quicpar`)**、递归 DNS 与多上游 `ECS` 子网审视 (`ecs`)、WebRTC STUN IP、本地 SDP/SCTP 协议栈模板 (`rtcsdp`)、**SDP `ice-ufrag` 长度与 Origin 引擎互证 (`ufrag`)**、UDP/TCP 时延差 (`udprtt`)、IPv6 EUI-64 MAC 泄露 |
-| **2. 出口信誉与 BGP 情报 (`rep`)** | 13 | 出口纯净度评分与扣分账本 (`rep_score`)、8 源欺诈对数赔率加权投票 (`rep_votes`)、原生 IP vs 广播 IP 与多源共识 (`rep_native`)、运营商自报位置 Geofeed (`rep_geofeed`)、Globalping 多地反向测距 (`rep_ranging`)、BGP ASN 画像与 PeeringDB 伪家宽冲突 (`rep_asn`)、IPXO/InterLIR 商业租赁段识别 (`rep_lease`)、BGP 前缀规模与 RPKI ROA (`rep_rpki`)、Shodan 常驻端口与 CVE (`rep_shodan`)、OTX / StopForumSpam / Tor 威胁名录 (`rep_threat`)、12 家 DoH 实时 DNSBL (`rep_dnsbl`)、15 项恶意/代理 CIDR 库 (`rep_cidr`)、同 `/24` 脏邻居与全 ASN 滥用密度 (`rep_neigh`) |
+| **2. 出口信誉与 BGP 情报 (`rep`)** | 18 | 出口纯净度评分与扣分账本 (`rep_score`)、8 源欺诈对数赔率加权投票 (`rep_votes`)、原生 IP vs 广播 IP 与多源共识 (`rep_native`)、运营商自报位置 Geofeed (`rep_geofeed`)、Globalping 多地反向测距 (`rep_ranging`)、SANS ISC 攻击记录 (`rep_isc`)、Spamhaus DROP 网段与 ASN (`rep_spamhaus`)、反向域名双向核验 (`rep_fcrdns`)、AbuseIPDB/GreyNoise/CrowdSec (`rep_keyed`)、同一出口设备多样性 (`rep_devices`)、BGP ASN 画像与 PeeringDB 伪家宽冲突 (`rep_asn`)、IPXO/InterLIR 商业租赁段识别 (`rep_lease`)、BGP 前缀规模与 RPKI ROA (`rep_rpki`)、Shodan 常驻端口与 CVE (`rep_shodan`)、OTX / StopForumSpam / Tor 威胁名录 (`rep_threat`)、12 家 DoH 实时 DNSBL (`rep_dnsbl`)、15 项恶意/代理 CIDR 库 (`rep_cidr`)、同 `/24` 脏邻居与全 ASN 滥用密度 (`rep_neigh`) |
 | **3. 多路由分流矩阵 (`exit`)** | 11 | 本站直连、中国大陆测速节点、国际 GeoIP、OpenAI ChatGPT 边缘、Anthropic Claude 边缘、Cloudflare 边缘、Cloudflare WARP 隧道、IPv4/IPv6 双栈独立出口对照、多连接出口漂移 (`exdrift`)、全球 18 区域 RTT 光速违例三角测距 (`rttgeo`)、OpenAI / Claude / Gemini / TikTok 地区准入 (`aigeo`) |
-| **4. HTTP 请求头 (`hdr`)** | 12 | 原始 `User-Agent` / `Accept-Language` / `Accept-Encoding`、`Sec-Fetch-*`、Client Hints 低熵与高熵真实系统版本/架构/位数、DNT 与 GPC、HTTPS 中间人注入的 `Via`/`Forwarded`/`X-Forwarded-For` 代理头 (`proxyhdr`)、`Accept-Language` q 权重语法 (`h_lfmt`)、Sec-CH-UA GREASE 品牌算法复算 (`chgrease`) |
+| **4. HTTP 请求头 (`hdr`)** | 13 | 原始 `User-Agent` / `Accept-Language` / `Accept-Encoding`、`Sec-Fetch-*`、Client Hints 低熵与高熵真实系统版本/架构/位数、DNT 与 GPC、HTTPS 中间人注入的 `Via`/`Forwarded`/`X-Forwarded-For` 代理头 (`proxyhdr`)、`Accept-Language` q 权重语法 (`h_lfmt`)、Sec-CH-UA GREASE 品牌算法复算 (`chgrease`) |
 | **5. 区域与语言 (`loc`)** | 15 | `navigator.languages`、IANA 时区、夏令时与 2005/2015 历史规则断裂 (`tzdst`)、Date 时钟源一致性 (`clocksrc`)、Date 时区名暴露界面语言 (`tzname`)、12/24 小时制、Intl 默认数字/货币/日历、`Intl.Collator` Unicode ICU 排序规则指纹 (`intlcoll`)、Intl 6 大构造器区域一致性 (`intldeep`)、离线 TTS 语音包、物理键盘布局 |
 | **6. 硬件与图形栈 (`dev`)** | 45 | 系统与内核真实版本、CPU 核数与架构、RAM/堆上限、物理面板分辨率与多屏扩展、CSS 媒体查询 vs JS 屏幕读数 (`mqscreen`)、移动端仿真一致性 (`mobilex`)、P3/Rec2020/HDR、刷新率实测、WebGL 双显卡与硬件参数、**`highp` 着色器 ALU 尾数与压缩纹理架构核验 (`gpufp`)**、WebGPU 双适配器与 Feature、音频栈、WASM SIMD 与 VM-Exit 抢占抖动 (`cpubench`)、**JS 引擎 JIT 编译预热加速曲线 (`jitwarm`)**、13 项 WASM 提案内核代际 (`wasmfeat`)、FontFace `local()` 字体旁路 (`fontlocal`)、浮点 NaN 位模式 CPU 架构 (`cpuarch`)、CSS 系统字体关键字 (`sysfont`)、navigator 厂商属性一致性 (`navprops`)、原生表单控件亚像素几何 (`uigeom`)、跨系统字体光栅化彩边率与 Gamma (`fontrast`)、WebCodecs 硬解芯片、V8/Blink 真实版本下限测试、`Error.stack` 调用栈语法互证 (`stackfmt`) |
 | **7. 浏览器与防篡改 (`brw`)** | 38 | 外观/对比度/动画无障碍媒体查询、权限静默状态、WebDriver 自动化痕迹、CDP Runtime 附着与注入帧 (`cdp`)、无头窗口外框 (`winchrome`)、无痕窗口侧信道 (`incog`)、`isTrusted` 合成事件与机械轨迹 (`input`)、**精细行为生物动力学：速度变异/滚轮连续性/按键驻留 (`biodyn`)**、59 个自动化框架全局标记 (`autokeys`)、Node / Electron / jsdom 宿主 (`jsenv`)、无头渲染特征 (`headless`)、stealth 补丁残留 (`stealth`)、焦点与用户激活 (`focus`)、`--disable-ipc-flooding-protection` 洪泛限流开关 (`ipcflood`)、CSP 绕过检测 (`cspbypass`)、`--disable-popup-blocking` 无手势弹窗开关 (`popupblk`)、Worker `OffscreenCanvas` 显卡跨线程核验 (`glworker`)、**第 4/5 界 `SharedWorker` 与 `ServiceWorker` 即采即销核验 (`swrealm`)**、AdBlock 双重实测、注入扩展识别、36 款 Chrome 扩展 `chrome-extension://` 扫描、Web Worker 独立线程交叉核验、洁净 `iframe` 沙箱核验、52 项原生 API 谎言检测、防指纹护盾归因、7 大追踪器手动拦截实测、**本机代理与指纹浏览器控制端口手动自检 (`localport`)** |

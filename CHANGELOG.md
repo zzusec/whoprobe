@@ -1,5 +1,12 @@
 # Changelog
 
+## [v7.9.20] - 2026-12-26
+
+- 新增 6 项探针（194 → 200），均只展示、不参与评分：`rep_isc`（SANS ISC 攻击记录）、`rep_spamhaus`（Spamhaus DROP 与 ASN-DROP）、`rep_fcrdns`（反向域名双向核验）、`rep_keyed`（AbuseIPDB / GreyNoise / CrowdSec，配置密钥后启用）、`rep_devices`（同一出口近 7 天的设备种类数，取自现有访问记录，只返回计数）、`ja4h`（FoxIO JA4H，不输出含 Cookie 取值的 d 段）。
+- 被查询的公网 IP 会发送给 SANS ISC；反向域名经 dns.google 解析；Spamhaus 名单下载到服务端本地比对。
+
+---
+
 ## [v7.9.19] - 2026-12-26
 
 - 新增 `rep_geofeed`：按 RFC 9632 从 RDAP 找到网段的 Geofeed 并做最长前缀匹配，与多库定位比对。Geofeed 由网络方自报，只展示，不参与定位投票。

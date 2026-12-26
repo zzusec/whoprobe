@@ -31,18 +31,33 @@ target=${target:-$DEFAULT_TARGET}
 command -v ssh >/dev/null || die "找不到 ssh"
 remote='
 set -u
-unit=who-probe
-echo "=== who-probe 服务属性 ==="
-systemctl show "$unit" -p LoadState -p ActiveState -p SubState -p FragmentPath -p WorkingDirectory -p MainPID --no-pager 2>&1 || true
-pid=$(systemctl show "$unit" -p MainPID --value 2>/dev/null || true)
-case "$pid" in
-  ""|0|*[!0-9]*) ;;
-  *) echo "=== 服务进程目录 ==="; readlink -f "/proc/$pid/cwd" 2>/dev/null || true ;;
-esac
 echo "=== 匹配的 systemd 服务 ==="
-systemctl list-unit-files --type=service --no-legend 2>/dev/null | grep -iE "who|probe" || echo "未找到名称含 who 或 probe 的服务"
+units=$(systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk "tolower(\$1) ~ /(who|probe)/ {print \$1}")
+if [ -z "$units" ]; then
+  echo "未找到名称含 who 或 probe 的服务"
+else
+  printf "%s\n" "$units"
+  while IFS= read -r unit; do
+    [ -n "$unit" ] || continue
+    echo "=== $unit 属性 ==="
+    systemctl show "$unit" -p LoadState -p ActiveState -p SubState -p FragmentPath -p WorkingDirectory -p MainPID --no-pager 2>&1 || true
+    pid=$(systemctl show "$unit" -p MainPID --value 2>/dev/null || true)
+    case "$pid" in
+      ""|0|*[!0-9]*) ;;
+      *)
+        echo "=== $unit 进程路径 ==="
+        printf "cwd="
+        readlink -f "/proc/$pid/cwd" 2>/dev/null || true
+        printf "exe="
+        readlink -f "/proc/$pid/exe" 2>/dev/null || true
+        ;;
+    esac
+  done <<EOF
+$units
+EOF
+fi
 echo "=== 常见目录中的 probe.py ==="
-for base in /opt /srv /var/www /root /home /usr/local; do
+for base in /opt /srv /var/www /var/lib /root /home /usr/local; do
   if [ -d "$base" ]; then
     find "$base" -maxdepth 5 -type f -name probe.py -print 2>/dev/null
   fi

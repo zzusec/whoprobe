@@ -1,10 +1,13 @@
 import argparse
+import gzip
 import http.client
 import json
 import re
+import tempfile
 import threading
 import unittest
 from email.message import Message
+from pathlib import Path
 from unittest.mock import patch
 
 import probe
@@ -70,6 +73,65 @@ class VisibilityHttpTest(unittest.TestCase):
             return response.status, dict(response.getheaders()), response.read()
         finally:
             conn.close()
+
+    def test_public_assets_revalidate_without_caching_navigation(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(probe, "STATIC_DIR", Path(root)):
+            asset = Path(root) / "sample.js"
+            url = "/who/assets/sample.js?v=1"
+            raw = b"/* public fixture */" * 100
+            asset.write_bytes(raw)
+            compressed = {"Accept-Encoding": "br, gzip"}
+            status, zipped, data = self.request("GET", url, compressed)
+            self.assertEqual(status, 200)
+            self.assertEqual(zipped["Content-Encoding"], "gzip")
+            self.assertEqual(gzip.decompress(data), raw)
+            self.assertEqual(zipped["Vary"], "Accept-Encoding")
+            tag = zipped["ETag"]
+            self.assertTrue(tag.startswith('W/"'))
+            status, plain, data = self.request("GET", url, {"Accept-Encoding": "*;q=1, gzip;q=0"})
+            self.assertEqual((status, data), (200, raw))
+            self.assertNotIn("Content-Encoding", plain)
+            self.assertEqual(plain["Vary"], "Accept-Encoding")
+            self.assertEqual(plain["ETag"], tag)
+            status, headers, body = self.request("HEAD", url, compressed)
+            self.assertEqual((status, body), (200, b""))
+            self.assertEqual(headers["Content-Length"], zipped["Content-Length"])
+            for method in ("GET", "HEAD"):
+                status, hdr, body = self.request(method, url, {"If-None-Match": '"old", ' + tag[2:]})
+                self.assertEqual((status, body), (304, b""))
+                self.assertEqual(hdr["ETag"], tag)
+                self.assertEqual(hdr["Vary"], "Accept-Encoding")
+            asset.write_bytes(raw + b"changed")
+            status, hdr, body = self.request("GET", url, {"If-None-Match": tag})
+            self.assertEqual((status, body), (200, raw + b"changed"))
+            self.assertNotEqual(hdr["ETag"], tag)
+            (Path(root) / "movie.webm").write_bytes(raw)
+            _, hdr, body = self.request("GET", "/assets/movie.webm", compressed)
+            self.assertNotIn("Content-Encoding", hdr)
+            self.assertEqual(body, raw)
+            large = Path(root) / "large.js"
+            large.write_bytes(b"x" * (2 * 1024 * 1024 + 1))
+            status, hdr, body = self.request("GET", "/assets/large.js", {})
+            self.assertEqual(status, 200)
+            self.assertEqual(hdr["Vary"], "Accept-Encoding")
+            self.assertEqual(body, b"x" * (2 * 1024 * 1024 + 1))
+        status, hdr, body = self.request("GET", "/", {"If-None-Match": "*"})
+        self.assertEqual(status, 200)
+        self.assertIn("no-store", hdr["Cache-Control"])
+        self.assertNotIn("ETag", hdr)
+        self.assertEqual(self.embedded(body)["kind"], "navigation")
+
+    def test_cache_demo_never_allocates_or_reflects_visitor_ids(self):
+        url = "/api/who/etag"
+        _, headers, raw = self.request("GET", url)
+        etag = headers["ETag"]
+        self.assertFalse(json.loads(raw)["seenBefore"])
+        for value, expected in [('"deadbeef12345678"', False), (etag, True), ("W/" + etag, True)]:
+            _, hdr, data = self.request("GET", url, {"If-None-Match": value})
+            self.assertEqual(hdr["ETag"], etag)
+            self.assertEqual(json.loads(data)["etagId"], json.loads(raw)["etagId"])
+            self.assertEqual(json.loads(data)["seenBefore"], expected)
+            self.assertNotIn(b"deadbeef", data)
 
     @staticmethod
     def embedded(data):

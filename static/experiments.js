@@ -40,16 +40,26 @@ window.WhoExperiments = ({node, byId, row}) => {
     const suffix = "; Path=/; SameSite=Strict" + (location.protocol === "https:" ? "; Secure" : "");
     const results = [];
     async function check(name, write, read, remove) {
-      let state = "未执行", cleanup = "未确认";
-      try {
-        await write();
-        state = await read() === "1" ? "写入并读回" : "未能读回";
-      } catch (e) {
-        state = "未测出：" + e.name;
-      } finally {
-        try { if (await remove()) cleanup = "已清理"; } catch (_) {}
-        results.push([name,state+" · "+cleanup]);
-      }
+      // Keep cleanup attached to the actual operation even if the UI times out.
+      // A late completion must not overwrite the next run's report.
+      const run = async () => {
+        let state, cleaned = false;
+        try {
+          await write();
+          state = await read() === "1" ? "写入并读回" : "未能读回";
+        } catch (e) {
+          state = "未测出：" + (e?.name || "不可用");
+        } finally {
+          try { cleaned = await remove(); } catch (_) {}
+        }
+        return state + (cleaned ? " · 已清理" : " · 清理未确认");
+      };
+      let timer;
+      const timeout = new Promise(resolve => {
+        timer = setTimeout(() => resolve("超时 · 清理未确认"), 2500);
+      });
+      try { results.push([name, await Promise.race([run(), timeout])]); }
+      finally { clearTimeout(timer); }
     }
     await check("本站 Cookie",()=>{document.cookie=key+"=1; Max-Age=30"+suffix;},cookie,
       ()=>{document.cookie=key+"=; Max-Age=0"+suffix;return cookie() == null;});
@@ -70,10 +80,12 @@ window.WhoExperiments = ({node, byId, row}) => {
       cache=await caches.open(key);
       await cache.put(url,new Response("1"));
     },async()=>(await cache.match(url))?.text(),async()=>{await caches.delete(key);return !await caches.has(key);});
-    if (navigator.storage?.getDirectory) {
+    let manager;
+    try { manager = navigator.storage; } catch (_) {}
+    if (manager?.getDirectory) {
       let dir, file;
       await check("站点私有文件 OPFS",async()=>{
-        dir=await navigator.storage.getDirectory();
+        dir=await manager.getDirectory();
         file=await dir.getFileHandle(key,{create:true});
         const stream=await file.createWritable();
         try {await stream.write("1");await stream.close();}
@@ -178,7 +190,8 @@ window.WhoExperiments = ({node, byId, row}) => {
     const ping = async () => {
       const start = performance.now();
       await (await sample("ping?seq=sample",signal)).json();
-      return performance.now()-start;
+      const end = performance.now();
+      return {start,end,elapsed:end-start};
     };
     const size = 256*1024;
     async function transfer(upload) {
@@ -186,17 +199,17 @@ window.WhoExperiments = ({node, byId, row}) => {
       const start = performance.now();
       const response = await sample("visibility/transfer",signal,upload ? {"Content-Type":"application/octet-stream"} : {},data);
       const n = upload ? (await response.json()).bytes : (await response.arrayBuffer()).byteLength;
-      const time = performance.now()-start;
-      if (n !== size || time <= 0) return "未测出";
-      return {mbps:(size*8/time/1000).toFixed(1), end:performance.now()};
+      const end = performance.now(), time = end-start;
+      if (n !== size || time <= 0) return null;
+      return {mbps:(size*8/time/1000).toFixed(1), start, end};
     }
     try {
       const idle = await ping();
-      const results = [["空闲请求",idle.toFixed(1)+" ms"]];
+      const results = [["空闲请求",idle.elapsed.toFixed(1)+" ms"]];
       for (const upload of [false,true]) {
         const [x,during] = await Promise.all([transfer(upload), ping()]);
-        const overlapped = performance.now() - during < x.end;
-        results.push([upload ? "上传" : "下载", x.mbps ? `${x.mbps} Mbps · 并发请求 ${overlapped ? during.toFixed(1)+" ms" : "无重叠样本"}` : "未测出"]);
+        const overlapped = x && during.start < x.end && x.start < during.end;
+        results.push([upload ? "上传" : "下载", x?.mbps ? `${x.mbps} Mbps · 并发请求 ${overlapped ? during.elapsed.toFixed(1)+" ms" : "无重叠样本"}` : "未测出"]);
       }
       speed.report(results);
     } catch (_) {speed.report([["状态",signal.aborted ? "已停止或超时" : "传输未完成"]]);}

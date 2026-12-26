@@ -8,7 +8,7 @@
   <meta name="description" content="查看一次访问实际发送的 HTTP 请求、网站观测到的网络和协议，以及浏览器脚本可读取的信号。">
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg?v=7.9.0">
   <link rel="stylesheet" href="./assets/style.css?v=7.9.0">
-  <link rel="stylesheet" href="./assets/visibility.css?v=7.10.0">
+  <link rel="stylesheet" href="./assets/visibility.css?v=7.10.1">
   <script>
     (function () {
       try {
@@ -75,7 +75,7 @@
           </button>
 
           <div class="inline-flex items-center rounded-lg bg-white ring-1 ring-zinc-950/[0.08] divide-x divide-zinc-950/[0.06] overflow-hidden dark:bg-[#14171C] dark:ring-white/[0.08] dark:divide-white/[0.07]">
-            <button id="btnMask" type="button" aria-pressed="false" class="py-1.5 px-2 sm:px-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition dark:text-zinc-300 dark:hover:bg-white/[0.05]" title="模糊隐藏 IP、城市、坐标与运营商，方便安全截图">
+            <button id="btnMask" type="button" aria-pressed="false" class="py-1.5 px-2 sm:px-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition dark:text-zinc-300 dark:hover:bg-white/[0.05]" title="隐藏敏感读数，复制时只保留分数、状态和来源">
               <svg class="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
               <span id="btnMaskText" class="hidden md:inline">打码</span>
             </button>
@@ -96,7 +96,7 @@
         <!-- IP Lookup + Perspective Switch -->
         <div class="flex items-center gap-2 w-full sm:w-auto sm:order-2 sm:ms-auto">
           <form id="ipQueryForm" class="flex-1 sm:flex-initial min-w-0 inline-flex items-center rounded-lg bg-white ring-1 ring-zinc-950/[0.08] px-1 py-0.5 dark:bg-[#14171C] dark:ring-white/[0.08]" aria-label="查询任意公网 IP 信誉与 BGP 情报">
-            <input id="ipQueryInput" type="text" inputmode="url" spellcheck="false" autocomplete="off" placeholder="查公网 IP…" class="w-full sm:w-32 md:w-36 min-w-0 py-1 px-2 text-xs font-mono bg-transparent text-zinc-900 placeholder:text-zinc-500 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-400">
+            <input id="ipQueryInput" type="text" aria-label="查询公网 IP" inputmode="url" spellcheck="false" autocomplete="off" placeholder="查公网 IP…" class="w-full sm:w-32 md:w-36 min-w-0 py-1 px-2 text-xs font-mono bg-transparent text-zinc-900 placeholder:text-zinc-500 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-400">
             <button id="btnQueryIp" type="submit" class="shrink-0 py-1 px-2 text-xs font-medium rounded-md text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 transition dark:text-zinc-300 dark:hover:bg-white/[0.07] dark:hover:text-white">查询</button>
           </form>
 
@@ -126,9 +126,9 @@
     <div class="surface-sheet rounded-xl px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2.5 min-w-0">
         <span class="inline-flex items-center py-0.5 px-2 rounded-md text-[11px] font-semibold bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">外部 IP 检视</span>
-        <span id="extIpVal" class="font-mono font-semibold text-sm text-zinc-950 dark:text-white">--</span>
+        <span id="extIpVal" class="maskable font-mono font-semibold text-sm text-zinc-950 dark:text-white">--</span>
         <span id="extPurityBadge" class="inline-flex items-center py-0.5 px-2 rounded-full text-[11px] font-semibold bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">查询中…</span>
-        <span id="extIpMeta" class="text-zinc-600 dark:text-zinc-400 truncate">正在拉取 8 源欺诈库、RDAP 租赁、12 项 DNSBL 与 :443 证书画像…</span>
+        <span id="extIpMeta" class="maskable text-zinc-600 dark:text-zinc-400 truncate">正在拉取 8 源欺诈库、RDAP 租赁、12 项 DNSBL 与 :443 证书画像…</span>
       </div>
       <div class="flex items-center gap-2 shrink-0">
         <button id="btnJumpRep" type="button" class="py-1 px-2.5 rounded-md ring-1 ring-zinc-950/[0.1] bg-zinc-50 text-zinc-800 font-medium hover:bg-zinc-100 transition dark:bg-zinc-800 dark:ring-white/[0.1] dark:text-zinc-200">情报明细</button>
@@ -251,7 +251,7 @@
 
             <div id="wowAlert" class="inline-flex items-center gap-2 rounded-full border border-zinc-200/80 bg-zinc-50 px-3 py-1 text-xs dark:bg-white/[0.04] dark:border-white/[0.08] max-w-full">
               <span id="wowIcon" class="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold bg-zinc-300 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100">…</span>
-              <span id="wowTitle" class="font-semibold truncate text-zinc-900 dark:text-zinc-100">正在交叉核验底层协议栈与出口证书…</span>
+              <span id="wowTitle" class="maskable font-semibold truncate text-zinc-900 dark:text-zinc-100">正在交叉核验底层协议栈与出口证书…</span>
               <span id="wowDesc" class="sr-only"></span>
             </div>
           </div>
@@ -309,14 +309,14 @@
               <div class="rounded-xl bg-white p-3 ring-1 ring-zinc-950/[0.06] dark:bg-[#151820] dark:ring-white/[0.07] min-w-0">
                 <div class="flex items-center justify-between gap-1.5">
                   <span class="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
-                    <svg id="fpSigil" viewBox="0 0 64 64" class="size-4 shrink-0 stroke-zinc-700 dark:stroke-zinc-300 fill-none" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"></svg>
+                    <svg id="fpSigil" viewBox="0 0 64 64" class="maskable size-4 shrink-0 stroke-zinc-700 dark:stroke-zinc-300 fill-none" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"></svg>
                     <span>环境摘要</span>
                   </span>
-                  <button id="btnForget" type="button" hidden class="text-[10px] font-semibold whitespace-nowrap shrink-0 text-blue-600 hover:underline dark:text-blue-400">清除留痕</button>
+                  <button id="btnForget" type="button" hidden class="text-[10px] font-semibold whitespace-nowrap shrink-0 text-blue-600 hover:underline dark:text-blue-400" title="仅清除旧版本地测试标记，不清除 HTTP 缓存或个人设置">清除旧标记</button>
                 </div>
-                <div id="kpiFpId" class="mt-1.5 text-[12.5px] font-bold font-mono tabular-nums text-zinc-950 dark:text-white truncate">计算中…</div>
-                <div id="kpiVisitState" class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400 truncate">校验缓存 ETag…</div>
-                <span id="kpiHwId" class="sr-only"></span>
+                <div id="kpiFpId" class="maskable mt-1.5 text-[12.5px] font-bold font-mono tabular-nums text-zinc-950 dark:text-white truncate">计算中…</div>
+                <div id="kpiVisitState" class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400 truncate" aria-live="polite">检查旧标记…</div>
+                <span id="kpiHwId" class="maskable sr-only"></span>
               </div>
 
             </div>
@@ -568,26 +568,36 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="text-base font-semibold text-zinc-950 dark:text-white">200 项原始探针读数库</h2>
-              <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">点击任意行复制读数；悬停「?」查看检测原理</p>
+              <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">点击行复制读数，点「?」查看来源和原理。打码后仅可复制状态。</p>
             </div>
             <div class="relative w-full sm:w-72">
               <div class="absolute inset-y-0 start-0 flex items-center pointer-events-none ps-3">
                 <svg class="size-3.5 text-zinc-500 dark:text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
               </div>
-              <input id="probeSearch" type="search" placeholder="搜索 Reality / TSval / 脏邻居 / JA4…" class="py-1.5 ps-8 pe-3 block w-full rounded-lg text-xs bg-zinc-100/80 ring-1 ring-zinc-950/[0.06] text-zinc-900 placeholder:text-zinc-500 focus:bg-white focus:outline-none dark:bg-zinc-800/80 dark:ring-white/[0.08] dark:text-zinc-100 dark:placeholder:text-zinc-400">
+              <input id="probeSearch" aria-label="搜索探针名称、原理或读数" type="search" placeholder="搜索 Reality / TSval / 脏邻居 / JA4…" class="py-1.5 ps-8 pe-3 block w-full rounded-lg text-xs bg-zinc-100/80 ring-1 ring-zinc-950/[0.06] text-zinc-900 placeholder:text-zinc-500 focus:bg-white focus:outline-none dark:bg-zinc-800/80 dark:ring-white/[0.08] dark:text-zinc-100 dark:placeholder:text-zinc-400">
             </div>
           </div>
 
+          <div id="probeFilters">
+            <select id="probeStatus" aria-label="按读取状态筛选">
+              <option value="">所有状态</option>
+              <option>已返回</option><option>未测</option><option>待手动</option><option>检测中</option>
+            </select>
+            <select id="probeSource" aria-label="按主要来源筛选"><option value="">所有来源</option></select>
+            <span id="probeMatches" role="status"></span>
+            <button type="button" id="resetProbes">清空筛选</button>
+          </div>
           <div id="groupTabs" class="flex items-center gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="探针分类过滤"></div>
         </div>
 
+        <p id="probeEmpty" hidden>没有符合条件的探针，请调整搜索或筛选条件。</p>
         <div id="snifferContainer" class="divide-y divide-zinc-950/[0.06] dark:divide-white/[0.06]"></div>
       </div>
     </section>
 
     <!-- Quiet Footer -->
     <footer class="mt-2 pt-4 pb-6 border-t border-zinc-950/[0.06] dark:border-white/[0.07] text-xs text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <span>WhoProbe v7.10.0 · 全栈协议握手、出口信誉与浏览器环境自检</span>
+      <span>WhoProbe v7.10.1 · 全栈协议握手、出口信誉与浏览器环境自检</span>
       <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <span>访问记录取决于站点配置</span>
         <span id="footerIpSep" hidden aria-hidden="true">·</span>
@@ -646,10 +656,10 @@
   <div id="globalTip" role="tooltip" hidden class="fixed z-50 max-w-xs sm:max-w-sm rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-100 shadow-xl pointer-events-none whitespace-pre-line dark:border-white/[0.12] dark:bg-zinc-900"></div>
   <div id="toastBar" hidden class="fixed bottom-5 right-5 z-50 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-xs font-medium text-white shadow-xl dark:bg-zinc-100 dark:text-zinc-950 dark:border-white"></div>
 
-  <script defer src="./assets/visibility-lab.js?v=7.10.0"></script>
-  <script defer src="./assets/insights.js?v=7.10.0"></script>
-  <script defer src="./assets/experiments.js?v=7.10.0"></script>
-  <script defer src="./assets/visibility.js?v=7.10.0"></script>
-  <script defer src="./assets/app.js?v=7.10.0"></script>
+  <script defer src="./assets/visibility-lab.js?v=7.10.1"></script>
+  <script defer src="./assets/insights.js?v=7.10.1"></script>
+  <script defer src="./assets/experiments.js?v=7.10.1"></script>
+  <script defer src="./assets/visibility.js?v=7.10.1"></script>
+  <script defer src="./assets/app.js?v=7.10.1"></script>
 </body>
 </html>

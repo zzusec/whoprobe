@@ -1,11 +1,17 @@
-/* WhoProbe v7.10.0 — website visibility, transport evidence and egress diagnostics */
+/* WhoProbe v7.10.1 — website visibility, transport evidence and egress diagnostics */
 (function () {
   "use strict";
 
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const within = (p, ms, fb = null) => Promise.race([Promise.resolve(p).catch(() => fb), new Promise(r => setTimeout(() => r(fb), ms))]);
+  const within = (p, ms, fb = null) => new Promise(resolve => {
+    const timer = setTimeout(() => resolve(fb), ms);
+    const finish = value => { globalThis.clearTimeout?.(timer); resolve(value); };
+    Promise.resolve(p).then(finish, () => finish(fb));
+  });
+  const yieldUI = () => window.scheduler?.yield?.() ?? new Promise(done => setTimeout(done, 0));
+  const isMasked = () => !!document.body?.classList?.contains("is-masked");
   const mq = q => { try { return window.matchMedia(q).matches; } catch (e) { return false; } };
 
   function siblingIpHref(host) {
@@ -199,7 +205,7 @@
     ["loc", "语言、时区与输入法区域", "跨层比对语言列表、IANA 时区、ICU 字典排序规则、键盘键位与内置离线语音"],
     ["dev", "硬件规格、图形栈与光栅化", "渲染像素估算、WASM 虚拟化抖动、原生控件几何、跨系统字体光栅化与内核真实版本"],
     ["brw", "浏览器偏好、扩展与反篡改", "广告拦截实测、36 款 Chrome 扩展资源扫描、Worker/iframe 与 52 项原型谎言检测"],
-    ["fp", "跨站指纹与无痕留痕追踪", "综合指纹、环境特征摘要、无状态 ETag 缓存追踪与亚像素渲染哈希"]
+    ["fp", "环境特征与存储标记", "综合指纹、环境特征摘要、ETag 缓存协商与亚像素渲染哈希"]
   ];
 
   // [id, group, title, maskSensitive, whyDesc] — Exactly 200 probes
@@ -397,8 +403,8 @@
     // Group 8: fp (23)
     ["fpid", "fp", "本次浏览器特征摘要", false, "汇总 Canvas、WebGL、音频、字体、屏幕、时区与硬件参数生成的与 IP 无关的特征摘要，可能重复或变化。"],
     ["hwid", "fp", "本次环境特征摘要", false, "依据本轮屏幕、并发数、显卡、时区和字体计算；可能重复或改变，不是序列号。"],
-    ["etag", "fp", "HTTP ETag 缓存追踪编号", false, "零服务端数据库存储：利用浏览器 If-None-Match 缓存协商机制，即使清空 Cookie 与本地存储仍能认出回访者。"],
-    ["traces", "fp", "4 大浏览器存储留痕测试", false, "在 LocalStorage、IndexedDB、Cache Storage 与 window.name 写入本地随机标记，检验清理不彻底时的身份复活。"],
+    ["etag", "fp", "HTTP ETag 缓存协商", false, "检查浏览器是否回传本站的公共测试标签。所有访客使用同一个值，不能据此识别个人。"],
+    ["traces", "fp", "4 项存储旧标记检查", false, "只读检查旧版在 LocalStorage、IndexedDB、Cache Storage 和 window.name 留下的测试标记。清除不影响 HTTP 缓存或其他设置。读写测试请到「网站视角」。"],
     ["canvas", "fp", "Canvas 2D 绘图指纹哈希", false, "绘制渐变、混排中英文 Emoji 与抗锯齿圆弧，提取底层图形光栅化差异哈希。"],
     ["rand", "fp", "Canvas 双次重绘随机化", false, "同一页面连续绘制两次完全相同的画布并比对输出，判断是否存在每次调用随机加噪。"],
     ["pxnoise", "fp", "16×16 棋盘格隐蔽加噪检测", false, "绘制已知精确 RGB 值的双色块与单像素棋盘格回读像素，专抓只篡改边缘异色像素的隐蔽防指纹插件。"],
@@ -1122,6 +1128,38 @@
     showToast._t = setTimeout(() => { el.hidden = true; }, 2200);
   }
 
+  // A masked export is built only from trusted fields. Free text in summaries,
+  // evidence, raw probe values and packet metadata can contain identifiers.
+  function probeStatus(id) {
+    const status = R.status?.[id];
+    return ["已返回", "未测", "待手动"].includes(status) ? status : "检测中";
+  }
+
+  function maskedReport() {
+    const checks = Object.fromEntries([...CORE_CHECKS, ...PROTO_CHECKS].map(([id]) => {
+      const level = R.checks?.[id]?.level;
+      return [id, ["ok","warn","bad","info"].includes(level) ? level : "info"];
+    }));
+    return {
+      version: "7.10.1", masked: true,
+      score: Number.isFinite(R.score) ? R.score : null,
+      grade: ["A+", "A", "B", "C", "D", "F"].includes(R.grade) ? R.grade : null,
+      checks,
+      probeStatus: Object.fromEntries(SNIFFERS.map(([id]) => [id, probeStatus(id)])),
+      probeSources: Object.fromEntries(SNIFFERS.map(([id]) => [id, probeSource(id)]))
+    };
+  }
+
+  function maskedTextReport() {
+    const { score, grade, checks } = maskedReport();
+    const lines = [`WhoProbe · 脱敏体检摘要 · ${score ?? "--"}/100 · ${grade || "--"}`];
+    for (const [id,title] of CORE_CHECKS) {
+      if (checks[id] === "warn" || checks[id] === "bad")
+        lines.push(`- ${checks[id] === "bad" ? "高危" : "可疑"}：${title}`);
+    }
+    return lines.join("\n");
+  }
+
   async function copyText(text, label = "已复制到剪贴板") {
     try {
       await navigator.clipboard.writeText(text);
@@ -1132,7 +1170,8 @@
       ta.style.cssText = "position:fixed;opacity:0;left:-9999px";
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand("copy"); showToast(label); } catch (x) {}
+      try { showToast(document.execCommand("copy") ? label : "无法复制，请检查剪贴板权限"); }
+      catch (_) { showToast("无法复制，请检查剪贴板权限"); }
       ta.remove();
     }
   }
@@ -1140,6 +1179,7 @@
   function switchWorkspaceTab(tabId, opts = {}) {
     if (!tabId) return;
     activeWorkspaceTab = tabId;
+    if (tabId === "probes" && !R.isSharedView) applyExplorerFilter();
     $$("#workspaceTabs .ws-tab").forEach(btn => {
       const on = btn.dataset.wstab === tabId;
       btn.setAttribute("aria-selected", on ? "true" : "false");
@@ -1270,7 +1310,7 @@
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                   <span class="ck-title text-[13px] font-semibold text-zinc-950 dark:text-zinc-100">${esc(title)}</span>
-                  <span class="ck-diff inline-flex items-center gap-1 py-0.5 px-1.5 rounded font-mono text-[10.5px] font-medium bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">待核验</span>
+                  <span class="ck-diff maskable inline-flex items-center gap-1 py-0.5 px-1.5 rounded font-mono text-[10.5px] font-medium bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">待核验</span>
                   <span class="ck-tag sr-only"></span>
                 </div>
                 <p class="${ckValClass("info", false)}">等待探针汇总…</p>
@@ -1340,12 +1380,12 @@
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 divide-y divide-zinc-950/[0.05] md:divide-y-0 md:gap-px bg-zinc-950/[0.06] dark:divide-white/[0.06] dark:bg-white/[0.06]">
               ${items.map(({ s: [id, , title, mask, desc], idx }) => `
-                <div data-probe="${esc(id)}" data-g="${esc(gid)}" data-why="${esc(desc)}"
+                <div data-status="检测中" data-probe="${esc(id)}" data-g="${esc(gid)}" data-why="${esc(desc)}"
                   class="probe-row bg-white dark:bg-[#121418] px-5 py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-zinc-50 dark:hover:bg-white/[0.03] transition">
                   <div class="flex items-center gap-2 min-w-0 shrink-0 max-w-[48%]">
                     <span class="font-mono text-[10.5px] text-zinc-500 dark:text-zinc-400 w-7 shrink-0">#${String(idx).padStart(3, "0")}</span>
                     <span class="text-xs font-medium text-zinc-700 dark:text-zinc-300 truncate">${esc(title)}</span>
-                    <button type="button" data-tipbtn="${esc(id)}" class="tip-trigger shrink-0 inline-flex items-center justify-center size-4 rounded-full text-[10px] font-semibold bg-zinc-100 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-950 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700" aria-label="查看原理">?</button>
+                    <button type="button" data-tipbtn="${esc(id)}" class="tip-trigger shrink-0 inline-flex items-center justify-center size-4 rounded-full text-[10px] font-semibold bg-zinc-100 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-950 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700" aria-label="查看${esc(title)}的来源和原理" aria-describedby="globalTip">?</button>
                   </div>
                   <div class="probe-val ${mask ? "maskable " : ""}font-mono text-xs text-right text-zinc-500 dark:text-zinc-400 truncate min-w-0 flex-1">检测中…</div>
                 </div>
@@ -1365,6 +1405,17 @@
         `<option value="${esc(cc)}">${esc(flagEmoji(cc) + " " + countryName(cc) + " (" + cc + ")")}</option>`
       ).join("");
     }
+  }
+
+  let progressQueued = false;
+  function scheduleProgress() {
+    if (progressQueued || typeof requestAnimationFrame !== "function") return;
+    progressQueued = true;
+    requestAnimationFrame(() => {
+      progressQueued = false;
+      updateProgress();
+      if (activeWorkspaceTab === "probes") applyExplorerFilter();
+    });
   }
 
   function updateProgress() {
@@ -1389,7 +1440,7 @@
     "用户授权": ["geoloc", "sensors"],
     "手动联测": ["trackers", "localport", "portscan", "reality443", "popupblk"],
     "后台访问记录": ["rep_devices"],
-    "浏览器脚本": ["h_ref", "lan", "rtcsdp", "ufrag"],
+    "浏览器脚本": ["traces", "h_ref", "lan", "rtcsdp", "ufrag"],
     "外部联测": ["dns", "ecs", "webrtc", "udprtt", "adblock"],
     "本站请求": ["ex_self", "ip", "ptr", "wsping", "exdrift", "etag"],
     "第三方推断": ["geo", "coords", "isp", "nettype", "tzip"],
@@ -1420,10 +1471,11 @@
             : opts.na ? "text-zinc-500 dark:text-zinc-400"
             : "text-zinc-900 dark:text-zinc-100");
       }
+      el.dataset.status = R.status[id];
       const baseDesc = `来源：${probeSource(id)} · ${R.status[id]}\n${SNIFFER_MAP[id]?.desc || ""}`;
       el.dataset.why = opts.why ? `${baseDesc}\n\n${opts.why}` : baseDesc;
     }
-    updateProgress();
+    scheduleProgress();
   }
 
   function setNA(id, text = "当前环境不支持或未暴露") {
@@ -1625,7 +1677,7 @@
     return { "X-Who-Run-Token": R.wireRunToken };
   }
 
-  async function probeServer() {
+  async function requestServerSample() {
     const headers = wireRunHeaders();
     const sample = async (suffix, timeout) => {
       const start = Date.now();
@@ -1638,7 +1690,11 @@
       const retry = await sample("&r=1", 5500);
       if (retry?.data.packet?.tcp) selected = retry;
     }
-    const { data, start: t0, end: t1 } = selected || {};
+    return selected;
+  }
+
+  async function probeServer(pending = requestServerSample()) {
+    const { data, start: t0, end: t1 } = await pending || {};
 
     if (!data) {
       R.srvFailed = true;
@@ -2174,7 +2230,7 @@
       c.asn ? `AS${String(c.asn).replace(/^AS/i, "")} ${ap.name || ""}`.trim() : "",
       topDed ? `主要扣分: ${topDed.label} (−${topDed.pts})` : "无显著扣分项"
     ].filter(Boolean).join(" · ");
-    if (tgtBadge) tgtBadge.textContent = `当前评估外部查询 IP: ${ext.targetIp}`;
+    if (tgtBadge) tgtBadge.textContent = "当前评估所查询的外部 IP";
   }
 
   // 查询他人 IP：带上已保存的 token 与管理后台会话；401 单独返回，便于提示输入。
@@ -2356,7 +2412,7 @@
     syncExtIpBanner();
     renderScenarios();
     renderChecksAndScore(false);
-    showToast(`已完成 ${externalQueryIp} 的多源信誉与 :443 证书穿透分析`);
+    showToast("已完成所查询 IP 的多源信誉分析");
   }
 
   async function measureCleanPrePing() {
@@ -3272,10 +3328,16 @@
     } else setNA("recmime");
   }
 
+  function readUaData() {
+    try { return navigator.userAgentData; } catch (_) { return null; }
+  }
+
   async function probeHighEntropyHints() {
     let hi = {};
-    if (navigator.userAgentData?.getHighEntropyValues) {
-      hi = await within(navigator.userAgentData.getHighEntropyValues(["architecture", "bitness", "model", "platform", "platformVersion", "fullVersionList", "wow64", "formFactors"]), 1500, {}) || {};
+    const uaData = readUaData();
+    if (uaData?.getHighEntropyValues) {
+      const fields = ["architecture", "bitness", "model", "platform", "platformVersion", "fullVersionList", "wow64", "formFactors"];
+      hi = await within(Promise.resolve().then(() => uaData.getHighEntropyValues(fields)), 1500, {}) || {};
     }
     R.hi = hi;
     insights?.headers(R.srv?.headers, hi);
@@ -3317,7 +3379,7 @@
       why: osWhy
     });
 
-    const br = detectBrowser(ua, hi.fullVersionList || navigator.userAgentData?.brands || []);
+    const br = detectBrowser(ua, hi.fullVersionList || uaData?.brands || []);
     R.br = br;
     const brStr = [br.name, br.v].filter(Boolean).join(" ") || "未知浏览器";
     R.browserLabel = brStr;
@@ -4092,7 +4154,12 @@
     const baseW = bases.map(measure);
     const hasFont = name => bases.some((b, i) => measure(`"${name}", ${b}`) !== baseW[i]);
 
-    R.fonts = PROBE_FONTS.filter(hasFont);
+    const fonts = [];
+    for (let i = 0; i < PROBE_FONTS.length; i += 8) {
+      if (i) await yieldUI();
+      fonts.push(...PROBE_FONTS.slice(i, i+8).filter(hasFont));
+    }
+    R.fonts = fonts;
     R.sysWinFonts = WIN_VER_FONTS.filter(hasFont);
 
     const fHash = shortHash(await sha256(R.fonts.slice().sort().join("|")));
@@ -4425,7 +4492,7 @@
     } catch (e) { setNA("fontrast"); }
   }
 
-  // 16. Stateless ETag Cache Tracking, 4-Store Survival & Composite IDs (4 items + 3 manual buttons)
+  // 16. Public ETag revalidation, legacy storage markers and composite IDs
   async function probeEtag() {
     try {
       const res = await within(fetch("./api/who/etag", { cache: "no-cache", credentials: "same-origin" }), 4500, null);
@@ -4433,96 +4500,76 @@
       const j = await res.json().catch(() => null);
       if (!j?.etagId) return setNA("etag");
       const seen = !!(j.seenBefore ?? j.returning);
-      R.etag = { id: j.etagId, seen };
-      setProbe("etag", `${j.etagId.slice(0, 8)} · ${seen ? "老访客（浏览器缓存自动回传了上次的 ETag 追踪码！）" : "首次分配缓存标记（刷新或清 Cookie 后再来即会命中）"}`, {
-        tone: seen ? "warn" : "neutral"
-      });
+      setProbe("etag", seen ? "已回传公共测试标签（非个人标识）" : "未回传公共测试标签");
     } catch (e) { setNA("etag"); }
   }
 
-  async function probeTraces() {
-    const readIdb = () => new Promise(resolve => {
-      if (!window.indexedDB) return resolve(null);
-      try {
-        const req = indexedDB.open("whoprobe_store", 1);
-        req.onupgradeneeded = () => { try { req.result.createObjectStore("kv"); } catch (e) {} };
-        req.onerror = () => resolve(null);
-        req.onsuccess = () => {
-          const db = req.result;
-          try {
-            const tx = db.transaction("kv", "readonly");
-            const g = tx.objectStore("kv").get("tag");
-            g.onsuccess = () => { db.close(); resolve(g.result || null); };
-            g.onerror = () => { db.close(); resolve(null); };
-          } catch (e) { db.close(); resolve(null); }
-        };
-      } catch (e) { resolve(null); }
+  // Inspect legacy markers without creating a database, cache or visitor ID.
+  // null means the store was unavailable; it is not evidence of a clean store.
+  async function traceDatabase(clear) {
+    const name = "whoprobe_store";
+    if (!clear && indexedDB.databases && !(await indexedDB.databases()).some(db => db.name === name))
+      return false;
+    return new Promise(resolve => {
+      const req = clear ? indexedDB.deleteDatabase(name) : indexedDB.open(name);
+      let absent = false;
+      req.onblocked = () => resolve(null);
+      req.onupgradeneeded = event => {
+        absent = event.oldVersion === 0;
+        req.transaction.abort();
+      };
+      req.onerror = () => resolve(absent ? false : null);
+      req.onsuccess = () => {
+        if (clear) return resolve(false);
+        const db = req.result;
+        try {
+          const read = db.transaction("kv", "readonly").objectStore("kv").getKey("tag");
+          read.onsuccess = () => resolve(read.result !== undefined);
+          read.onerror = () => resolve(null);
+        } catch (_) { resolve(null); }
+        finally { db.close(); }
+      };
     });
-    const writeIdb = val => new Promise(resolve => {
-      if (!window.indexedDB) return resolve(false);
-      try {
-        const req = indexedDB.open("whoprobe_store", 1);
-        req.onupgradeneeded = () => { try { req.result.createObjectStore("kv"); } catch (e) {} };
-        req.onerror = () => resolve(false);
-        req.onsuccess = () => {
-          const db = req.result;
-          try {
-            const tx = db.transaction("kv", "readwrite");
-            tx.objectStore("kv").put(val, "tag");
-            tx.oncomplete = () => { db.close(); resolve(true); };
-            tx.onerror = () => { db.close(); resolve(false); };
-          } catch (e) { db.close(); resolve(false); }
-        };
-      } catch (e) { resolve(false); }
-    });
-    const readCache = async () => {
-      if (!window.caches) return null;
-      try {
-        const c = await caches.open("whoprobe_cache");
-        const r = await c.match("/__whoprobe_tag");
-        return r ? await r.text() : null;
-      } catch (e) { return null; }
+  }
+
+  async function probeTraces(clear = false) {
+    const checks = {
+      LocalStorage: () => {
+        if (clear) localStorage.removeItem(SK.traceTag);
+        return localStorage.getItem(SK.traceTag) !== null;
+      },
+      IndexedDB: () => traceDatabase(clear),
+      CacheStorage: async () => {
+        const cacheName = "whoprobe_cache";
+        if (clear) {
+          await caches.delete(cacheName);
+          return caches.has(cacheName);
+        }
+        return !!await caches.match("/__whoprobe_tag", { cacheName });
+      },
+      "window.name": () => {
+        const owned = /^wp:[0-9a-f]{8}$/;
+        if (clear && owned.test(window.name)) window.name = "";
+        return owned.test(window.name);
+      }
     };
-    const writeCache = async val => {
-      if (!window.caches) return false;
-      try {
-        const c = await caches.open("whoprobe_cache");
-        await c.put("/__whoprobe_tag", new Response(val));
-        return true;
-      } catch (e) { return false; }
-    };
-
-    const lsVal = store.get(SK.traceTag);
-    const idbVal = await within(readIdb(), 1200, null);
-    const caVal = await within(readCache(), 1200, null);
-    const wnVal = /^wp:([0-9a-f]{8})$/.exec(window.name || "")?.[1] || null;
-
-    const existing = lsVal || idbVal || caVal || wnVal;
-    const survived = [
-      lsVal && "LocalStorage",
-      idbVal && "IndexedDB",
-      caVal && "CacheStorage",
-      wnVal && "window.name"
-    ].filter(Boolean);
-
-    const tag = existing || Array.from(crypto.getRandomValues(new Uint8Array(4))).map(b => b.toString(16).padStart(2, "0")).join("");
-    store.set(SK.traceTag, tag);
-    await Promise.all([within(writeIdb(tag), 1000, false), within(writeCache(tag), 1000, false)]);
-    try { if (!window.name || /^wp:/.test(window.name)) window.name = `wp:${tag}`; } catch (e) {}
-
-    R.traceTag = tag;
-    R.traceSurvived = survived;
-    const btnForget = $("#btnForget");
-    if (btnForget) btnForget.hidden = false;
-
-    if (survived.length) {
-      const revived = !lsVal && survived.length > 0;
-      setProbe("traces", `认出旧标记 ${tag} · 存活于 ${survived.join(" + ")}${revived ? "（LocalStorage 已清但被其他存储复活！）" : ""}`, {
-        tone: revived ? "bad" : "warn"
-      });
-    } else {
-      setProbe("traces", `全新会话（已向 4 大存储写入测试标记 ${tag}，重开或清理后可验留存）`);
-    }
+    const results = await Promise.all(Object.entries(checks).map(async ([name, check]) =>
+      [name, await within(Promise.resolve().then(check), 1500)]));
+    const present = results.filter(([, found]) => found === true).map(([name]) => name);
+    const unknown = results.filter(([, found]) => found === null).map(([name]) => name);
+    R.traceSurvived = present;
+    R.traceUnknown = unknown;
+    const summary = present.length ? "仍有旧标记：" + present.join("、")
+      : unknown.length ? "未发现旧标记（部分存储未确认）"
+      : clear ? "已确认 4 项存储均无测试标记" : "未发现旧标记 · 本次只读";
+    const detail = unknown.length ? "未确认：" + unknown.join("、") : "";
+    if (unknown.length === results.length) setNA("traces", detail);
+    else setProbe("traces", summary, { tone: present.length ? "warn" : "neutral", why: detail });
+    const status = $("#kpiVisitState");
+    if (status) status.textContent = unknown.length ? detail : summary;
+    const button = $("#btnForget");
+    if (button) button.hidden = !present.length && !unknown.length;
+    if (clear) showToast(detail || summary);
   }
 
   function drawFpSigil(hex) {
@@ -4581,20 +4628,6 @@
     $("#kpiFpId").textContent = R.fpId;
     $("#kpiHwId").textContent = `环境摘要: ${R.hwId}`;
     drawFpSigil(fpFull);
-
-    const visitEl = $("#kpiVisitState");
-    if (visitEl) {
-      if (R.etag?.seen && (!R.traceSurvived || !R.traceSurvived.includes("LocalStorage"))) {
-        visitEl.textContent = "清存储仍被 ETag 认出";
-        visitEl.className = "mt-0.5 text-[11.5px] text-rose-600 dark:text-rose-400 font-semibold truncate";
-      } else if (R.traceSurvived?.length) {
-        visitEl.textContent = `${R.traceSurvived.length}/4 项存储认出回访`;
-        visitEl.className = "mt-0.5 text-[11.5px] text-amber-700 dark:text-amber-400 font-medium truncate";
-      } else {
-        visitEl.textContent = "新访客 · 隔离良好";
-        visitEl.className = "mt-0.5 text-[11.5px] text-emerald-700 dark:text-emerald-400 truncate";
-      }
-    }
   }
 
   function haversineKm(lat1, lon1, lat2, lon2) {
@@ -5278,7 +5311,7 @@
       if (errored && isChromium && w === 0 && h === 0) hits.push("破损图片尺寸 0×0（有界面 Chrome 为 16×16 图标）");
     } catch (e) {}
     try {
-      const brands = (navigator.userAgentData?.brands || []).map(b => b.brand).join(",");
+      const brands = (readUaData()?.brands || []).map(b => b.brand).join(",");
       if (/Headless/i.test(brands)) hits.push("userAgentData 品牌含 HeadlessChrome");
     } catch (e) {}
     if (!navigator.languages || navigator.languages.length === 0) hits.push("navigator.languages 为空");
@@ -5302,7 +5335,7 @@
       soft.push("自报 Windows（浅色模式）但 ActiveText 为 Chromium 默认纯红");
     }
     // brotector：Worker 内 getHighEntropyValues 全空 → CDP setUserAgentOverride 未携带 metadata
-    if (isChromium && navigator.userAgentData?.getHighEntropyValues && typeof Worker === "function") {
+    if (isChromium && readUaData()?.getHighEntropyValues && typeof Worker === "function") {
       try {
         const src = "navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues(['architecture','model','platformVersion','uaFullVersion','bitness']).then(v=>postMessage(v),()=>postMessage(null));if(!navigator.userAgentData)postMessage(null);";
         const url = URL.createObjectURL(new Blob([src], { type: "application/javascript" }));
@@ -5526,9 +5559,9 @@
       const osU = /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "macOS" : /Linux|Android/.test(ua) ? "Linux" : "";
       if (osO && osU && osO !== osU) issues.push(`oscpu (${o}) 与 UA 系统 (${osU}) 矛盾`);
     }
-    if ((cb === "Firefox" || cb === "Safari") && navigator.userAgentData) issues.push(`自称 ${cb} 却暴露 Chromium 专有 userAgentData`);
+    if ((cb === "Firefox" || cb === "Safari") && readUaData()) issues.push(`自称 ${cb} 却暴露 Chromium 专有 userAgentData`);
     try {
-      const brands = (navigator.userAgentData?.brands || []).map(b => b.brand);
+      const brands = (readUaData()?.brands || []).map(b => b.brand);
       if (brands.includes("Microsoft Edge") && !/Edg\//.test(ua)) issues.push("userAgentData 为 Edge，UA 却不是 Edge");
       if (brands.includes("Google Chrome") && /Edg\/|OPR\//.test(ua)) issues.push("userAgentData 为 Google Chrome，UA 却是 Edge/Opera");
       if (brands.includes("Google Chrome")) {
@@ -5595,7 +5628,7 @@
   }
   function probeChGrease() {
     const hdr = R.srv?.headers?.["sec-ch-ua"] || "";
-    const js = (navigator.userAgentData?.brands || []).map(b => ({ brand: b.brand, version: b.version }));
+    const js = (readUaData()?.brands || []).map(b => ({ brand: b.brand, version: b.version }));
     if (!hdr && !js.length) { R.greaseIssues = []; return setNA("chgrease", "非 Chromium 浏览器（不发送 Sec-CH-UA）"); }
     const res = [checkGrease(parseChUa(hdr), "HTTP 头"), checkGrease(js, "JS userAgentData")].filter(Boolean);
     const bad = res.filter(r => r.ok === false);
@@ -7188,7 +7221,7 @@
       const pvRaw = String(R.hi?.platformVersion || "").trim();
       const pvMaj = pvRaw ? parseInt(pvRaw, 10) : NaN;
       const isAppleSil = /Apple M\d/i.test(R.gpuClean || R.gpuRaw || "");
-      if (window.isSecureContext && claimedChrome >= 95 && !navigator.userAgentData) {
+      if (window.isSecureContext && claimedChrome >= 95 && readUaData() === undefined) {
         fpbHits.push(`自称桌面 Chrome ${claimedChrome}，但缺失 Chromium 原生 navigator.userAgentData 接口`);
       } else if (!Number.isNaN(pvMaj) && pvMaj > 0 && pvMaj <= 10 && isAppleSil) {
         fpbHits.push(`硬件时空穿帮：显卡为 ${R.gpuClean}（出厂最低 macOS 11+），但高熵 Client Hints 却自报仅支持 Intel 的 macOS ${pvRaw}`);
@@ -7259,8 +7292,8 @@
       ? { level: "warn", summary: `存在调试 / 无头环境迹象：${botWarn.join(" · ")}` }
       : { level: "ok", summary: "未发现 WebDriver、CDP 附着、无头窗口外框或合成输入事件" };
 
-    const lsCleared = !R.traceSurvived || !R.traceSurvived.includes("LocalStorage");
-    R.cacheResurrected = R.finished && lsCleared && (!!R.etag?.seen || (R.traceSurvived || []).length > 0);
+    R.cacheResurrected = R.finished && !!R.traceSurvived?.length &&
+      !R.traceUnknown?.includes("LocalStorage") && !R.traceSurvived.includes("LocalStorage");
 
     // 20. fp: Anti-Fingerprinting Shield, LAN Masking & Stateless Tracking Isolation (Privacy Perspective)
     const leakSnap = detectProxyAndRealIpLeak(out);
@@ -7277,7 +7310,7 @@
     } else if (R.cacheResurrected) {
       out.fp = {
         level: "bad",
-        summary: "无状态缓存追踪命中：本地存储虽已清除，但 HTTP ETag 或深层缓存仍认出本次回访身份"
+        summary: "LocalStorage 未发现旧标记，但其他存储仍有旧版测试标记，可在环境摘要中清除"
       };
     } else if (realLanIps.length) {
       out.fp = {
@@ -7292,7 +7325,7 @@
     } else {
       out.fp = {
         level: "ok",
-        summary: `已启用 ${R.shieldLabel || "防指纹护盾"} 动态随机化保护，局域网地址已隐藏且未检出缓存复活追踪`
+        summary: `已启用 ${R.shieldLabel || "防指纹护盾"} 动态随机化保护，未发现局域网地址暴露`
       };
     }
 
@@ -7516,7 +7549,7 @@
       case "fp": {
         const lkFp = detectProxyAndRealIpLeak(R.checks || {});
         if (lkFp.realIpLeaked) return { single: "代理漏出真实 IP" };
-        if (R.cacheResurrected) return { single: "ETag 缓存认出回访" };
+        if (R.cacheResurrected) return { single: "其他存储仍有旧标记" };
         if ((R.lan || []).some(x => x && !x.endsWith(".local"))) return { single: "暴露局域网内网 IP" };
         return { single: "环境特征可能可关联" };
       }
@@ -7635,14 +7668,14 @@
       const diffEl = $(".ck-diff", row);
       if (diffEl && isCore) {
         const diff = getVisualConflict(id, res);
-        diffEl.className = `ck-diff inline-flex items-center gap-1 py-0.5 px-1.5 rounded font-mono text-[10.5px] font-medium ${st.diffCls}`;
+        diffEl.className = `ck-diff maskable inline-flex items-center gap-1 py-0.5 px-1.5 rounded font-mono text-[10.5px] font-medium ${st.diffCls}`;
         diffEl.innerHTML = isCore && !active ? "<span>不计分</span>" : renderDiffHtml(diff, res.level);
       }
 
       const val = $(".ck-val", row);
       if (val) {
         val.textContent = res.summary;
-        val.title = res.summary;
+        val.title = isMasked() ? "" : res.summary;
         val.className = isCore
           ? ckValClass(res.level, row.dataset.open === "1")
           : "ck-val maskable text-[11.5px] text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-snug";
@@ -7854,7 +7887,7 @@
                   <span class="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">${esc(shortTitle)}</span>
                 </span>
                 <span class="inline-flex items-center gap-1.5 shrink-0 max-w-[58%]">
-                  <span class="py-0.5 px-1.5 rounded font-mono text-[10.5px] font-medium truncate inline-flex items-center gap-1 ${pillCls}">${renderDiffHtml(diff, item.lv)}</span>
+                  <span class="maskable py-0.5 px-1.5 rounded font-mono text-[10.5px] font-medium truncate inline-flex items-center gap-1 ${pillCls}">${renderDiffHtml(diff, item.lv)}</span>
                   <span class="text-[11px] font-medium text-blue-600 dark:text-blue-400">→</span>
                 </span>
               </button>
@@ -8051,7 +8084,8 @@
       const rEl = $(".sc-reason", card);
       if (rEl) {
         rEl.textContent = item.reason;
-        rEl.title = item.reason;
+        rEl.title = isMasked() ? "" : item.reason;
+        rEl.classList.toggle("maskable", isMasked());
       }
     }
 
@@ -8084,7 +8118,7 @@
       : tone === "ok"
       ? "bg-emerald-500/10 text-emerald-800 decoration-emerald-500/65 hover:bg-emerald-500/18 dark:bg-emerald-500/15 dark:text-emerald-300 dark:decoration-emerald-400/70"
       : "bg-zinc-900/[0.055] text-zinc-900 decoration-zinc-400 hover:bg-zinc-900/[0.1] dark:bg-white/[0.075] dark:text-zinc-100 dark:decoration-zinc-500 dark:hover:bg-white/[0.13]";
-    const btn = `<button type="button" data-from="${esc(probeIds.join(","))}" class="${mask ? "maskable " : ""}probe-chip inline rounded px-1 py-px font-medium underline decoration-dotted cursor-pointer transition ${cls}">${esc(text)}</button>`;
+    const btn = `<button type="button" data-from="${esc(probeIds.join(","))}" class="${mask || isMasked() ? "maskable " : ""}probe-chip inline rounded px-1 py-px font-medium underline decoration-dotted cursor-pointer transition ${cls}" data-mask-default="${mask ? "1" : "0"}">${esc(text)}</button>`;
     return punct ? `<span class="whitespace-nowrap">${btn}${esc(punct)}</span>` : btn;
   }
 
@@ -8266,7 +8300,7 @@
         wowIcon.className = "inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold bg-zinc-300 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100 animate-pulse";
         wowIcon.textContent = "…";
         wowTitle.textContent = "正在交叉核验底层协议栈、分流与出口信誉…";
-        wowTitle.className = "font-semibold truncate text-zinc-900 dark:text-zinc-100";
+        wowTitle.className = "maskable font-semibold truncate text-zinc-900 dark:text-zinc-100";
       } else {
         let alertTone = "ok", head = "已核验项未见明显冲突";
         if (checks.split?.level === "bad") {
@@ -8292,7 +8326,7 @@
         else if (checks.lease?.level === "bad") { alertTone = "bad"; head = "PeeringDB 流量画像拆穿伪家宽机房"; }
         else if (checks.reputation?.level === "bad") { alertTone = "bad"; head = "出口命中实时黑名单或同 C 段高危污染"; }
         else if (checks.fpb?.level === "bad") { alertTone = "bad"; head = "浏览器的线程或平台读数不一致"; }
-        else if (R.cacheResurrected) { alertTone = "bad"; head = "本地存储虽清空，HTTP ETag 缓存仍认出回访"; }
+        else if (R.cacheResurrected) { alertTone = "bad"; head = "LocalStorage 未发现标记，但其他存储仍有旧标记"; }
         else if (checks.tz?.level === "bad") { alertTone = "bad"; head = "出口位于海外，但系统时钟仍停留在原时区"; }
         else if (checks.rtt?.level === "bad") { alertTone = "bad"; head = "链路观测的时序差异明显，需进一步核对路径"; }
         else if (checks.dc?.level === "bad") { alertTone = "bad"; head = "当前出口属于云服务器/IDC 数据中心机房段"; }
@@ -8312,7 +8346,7 @@
         );
         wowIcon.textContent = alertTone === "ok" ? "✓" : "!";
         wowTitle.textContent = head;
-        wowTitle.className = "font-semibold truncate " + (
+        wowTitle.className = "maskable font-semibold truncate " + (
           alertTone === "bad" ? "text-rose-900 dark:text-rose-200"
             : alertTone === "warn" ? "text-amber-950 dark:text-amber-200"
             : "text-emerald-900 dark:text-emerald-200"
@@ -8440,8 +8474,8 @@
               <span class="py-0.5 px-1.5 rounded text-[10px] font-semibold shrink-0 ${pillCls}">${esc(t.status)}</span>
             </div>
             <div class="w-full min-w-0">
-              <div class="text-[13px] font-bold font-mono text-zinc-950 dark:text-white truncate">${esc(t.val)}</div>
-              <div class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400 truncate">${esc(t.sub)}</div>
+              <div class="maskable text-[13px] font-bold font-mono text-zinc-950 dark:text-white truncate">${esc(t.val)}</div>
+              <div class="maskable mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400 truncate">${esc(t.sub)}</div>
             </div>
           </button>
         `;
@@ -8581,8 +8615,19 @@
   }
 
   /* ---------- Search, Category Tabs, Tooltips & Toolbar Actions ---------- */
+  function resetSearch() {
+    searchQuery = "";
+    for (const id of ["probeSearch","probeSource","probeStatus"]) {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    }
+  }
+
   function applyExplorerFilter() {
     const q = searchQuery.trim().toLowerCase();
+    const status = $("#probeStatus")?.value, source = $("#probeSource")?.value;
+    const masked = isMasked();
+    let total = 0;
     for (const [gid] of GROUPS) {
       const sec = $(`[data-gsec="${gid}"]`);
       if (!sec) continue;
@@ -8595,22 +8640,29 @@
       for (const r of rows) {
         const pid = r.dataset.probe;
         const meta = SNIFFER_MAP[pid];
-        const val = (R.values && R.values[pid]) || "";
-        const match = !q || pid.toLowerCase().includes(q) || meta.title.toLowerCase().includes(q) || meta.desc.toLowerCase().includes(q) || val.toLowerCase().includes(q);
-        r.hidden = !match;
+        const val = masked ? "" : String(R.values?.[pid] || "");
+        const match = (!status || (R.status?.[pid] || "检测中") === status)
+          && (!source || probeSource(pid) === source)
+          && (!q || pid.includes(q) || meta.title.toLowerCase().includes(q)
+            || meta.desc.toLowerCase().includes(q) || val.toLowerCase().includes(q));
+        if (r.hidden === match) r.hidden = !match;
         if (match) vis++;
       }
-      sec.hidden = vis === 0;
+      total += vis;
+      if (sec.hidden !== (vis === 0)) sec.hidden = vis === 0;
     }
+    const count = $("#probeMatches");
+    const text = `${total} / ${SNIFFERS.length} 项`;
+    if (count && count.textContent !== text) count.textContent = text;
+    const empty = $("#probeEmpty");
+    if (empty) empty.hidden = total > 0;
   }
 
   function highlightProbes(ids) {
     if (!ids.length) return;
     switchWorkspaceTab("probes");
     activeGroup = "all";
-    searchQuery = "";
-    const inp = $("#probeSearch");
-    if (inp) inp.value = "";
+    resetSearch();
     $$("#groupTabs .gtab-btn").forEach((b, i) => {
       b.setAttribute("aria-selected", i === 0 ? "true" : "false");
       b.className = "gtab-btn shrink-0 py-1.5 px-3 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium transition " + (
@@ -8670,9 +8722,7 @@
     $("#btnJumpRep")?.addEventListener("click", () => {
       switchWorkspaceTab("probes");
       activeGroup = "rep";
-      searchQuery = "";
-      const inp = $("#probeSearch");
-      if (inp) inp.value = "";
+      resetSearch();
       $$("#groupTabs .gtab-btn").forEach(b => {
         const on = b.dataset.gtab === "rep";
         b.setAttribute("aria-selected", on ? "true" : "false");
@@ -8693,6 +8743,29 @@
     // Privacy Mask toggle
     const applyMask = on => {
       document.body.classList.toggle("is-masked", on);
+      const tooltip = $("#globalTip");
+      if (tooltip) tooltip.hidden = true;
+      if (on && searchQuery) {
+        searchQuery = "";
+        const input = $("#probeSearch");
+        if (input) input.value = "";
+      }
+      if (activeWorkspaceTab === "probes") applyExplorerFilter();
+      $("#storyProse")?.classList.toggle("maskable", on);
+      $$(".sc-reason").forEach(reason => {
+        reason.classList.toggle("maskable", on);
+        const id = reason.closest("[data-scen]")?.dataset.scen;
+        reason.title = on ? "" : R.scenarios?.[id]?.reason || "";
+      });
+      $$(".probe-chip").forEach(chip => chip.classList.toggle("maskable", on || chip.dataset.maskDefault === "1"));
+      const ipInput = $("#ipQueryInput");
+      if (ipInput) ipInput.type = on ? "password" : "text";
+      for (const [id, row] of Object.entries(CHECK_EL)) {
+        const value = $(".ck-val", row);
+        if (value) value.title = on ? "" : R.checks?.[id]?.summary || "";
+      }
+      const json = $("#btnCopyJson");
+      if (json) json.title = on ? "复制脱敏状态与来源" : "复制全部 200 项原始 JSON 数据";
       const btn = $("#btnMask");
       if (btn) btn.setAttribute("aria-pressed", on ? "true" : "false");
       const lbl = $("#btnMaskText");
@@ -8700,7 +8773,7 @@
     };
     if (store.get(SK.mask) === "1") applyMask(true);
     $("#btnMask")?.addEventListener("click", () => {
-      const next = !document.body.classList.contains("is-masked");
+      const next = !isMasked();
       store.set(SK.mask, next ? "1" : "0");
       applyMask(next);
     });
@@ -8786,19 +8859,23 @@
         const id = reBtn.dataset.retest;
         const fns = RETEST_RUNNERS[id] || [];
         if (!fns.length) return;
+        if (busy) return showToast("请等本轮检测完成后再重测");
+        busy = true;
         const lbl = $(".ck-retest-label", reBtn) || reBtn;
         reBtn.disabled = true;
         lbl.textContent = "重测中…";
-        for (const fn of fns) { try { await fn(); } catch (err) {} }
-        if (id === "webrtc" || id === "split") {
-          try { await reconcileCandidateIpMeta(); } catch (err) {}
+        try {
+          for (const fn of fns) await attempt(fn);
+          if (id === "webrtc" || id === "split") await attempt(reconcileCandidateIpMeta);
+          renderChecksAndScore(false);
+          renderPortrait();
+          renderTargetSimulator();
+          showToast(`已重测「${CORE_CHECKS.find(c => c[0] === id)?.[1] || id}」`);
+        } finally {
+          busy = false;
+          reBtn.disabled = false;
+          lbl.textContent = "重测";
         }
-        renderChecksAndScore(false);
-        renderPortrait();
-        renderTargetSimulator();
-        reBtn.disabled = false;
-        lbl.textContent = "重测";
-        showToast(`已重测「${CORE_CHECKS.find(c => c[0] === id)?.[1] || id}」`);
         return;
       }
       // 点击核心卡片空白处展开 / 收起改法（抽屉内部与文本选择不触发）
@@ -8848,6 +8925,17 @@
       applyExplorerFilter();
     });
 
+    const source = $("#probeSource");
+    for (const label of new Set(SNIFFERS.map(([id]) => probeSource(id)))) {
+      source?.add(new Option(label, label));
+    }
+    source?.addEventListener("change", applyExplorerFilter);
+    $("#probeStatus")?.addEventListener("change", applyExplorerFilter);
+    $("#resetProbes")?.addEventListener("click", () => {
+      resetSearch();
+      $('[data-gtab="all"]')?.click();
+      $("#probeSearch")?.focus();
+    });
     $("#probeSearch")?.addEventListener("input", e => {
       searchQuery = e.target.value || "";
       applyExplorerFilter();
@@ -8857,7 +8945,7 @@
     const tip = $("#globalTip");
     const showTip = (anchor, text) => {
       if (!tip || !text) return;
-      tip.textContent = text;
+      tip.textContent = isMasked() ? text.split("\n\n")[0] : text;
       tip.hidden = false;
       const r = anchor.getBoundingClientRect();
       const top = Math.min(window.innerHeight - tip.offsetHeight - 12, Math.max(12, r.bottom + 8));
@@ -8867,12 +8955,15 @@
     };
     const hideTip = () => { if (tip) tip.hidden = true; };
 
-    $("#snifferContainer")?.addEventListener("mouseover", e => {
+    const showProbeTip = e => {
       const btn = e.target.closest("[data-tipbtn]");
       if (!btn) return;
       const row = ROW_EL[btn.dataset.tipbtn];
       if (row?.dataset.why) showTip(btn, row.dataset.why);
-    });
+    };
+    $("#snifferContainer")?.addEventListener("mouseover", showProbeTip);
+    $("#snifferContainer")?.addEventListener("focusin", showProbeTip);
+    $("#snifferContainer")?.addEventListener("focusout", hideTip);
     $("#snifferContainer")?.addEventListener("mouseout", e => {
       if (e.target.closest("[data-tipbtn]")) hideTip();
     });
@@ -8888,27 +8979,36 @@
       if (!row) return;
       const pid = row.dataset.probe;
       const meta = SNIFFER_MAP[pid];
-      const val = (R.values && R.values[pid]) || $(".probe-val", row)?.textContent || "";
+      if (isMasked())
+        return copyText(`${meta.title}: ${probeStatus(pid)}`, "打码中，仅复制状态");
+      const val = R.values?.[pid] || $(".probe-val", row)?.textContent || "";
       copyText(`${meta?.title || pid}: ${val}`, `已复制「${meta?.title || pid}」`);
     });
     window.addEventListener("scroll", hideTip, { passive: true });
+    document.addEventListener("keydown", e => { if (e.key === "Escape") hideTip(); });
+    document.addEventListener("pointerdown", e => { if (!e.target.closest("[data-tipbtn]")) hideTip(); });
 
-    // Forget stored traces button
-    $("#btnForget")?.addEventListener("click", async () => {
-      store.del(SK.traceTag);
-      try { if (/^wp:/.test(window.name)) window.name = ""; } catch (e) {}
-      try { indexedDB.deleteDatabase("whoprobe_store"); } catch (e) {}
-      try { await caches.delete("whoprobe_cache"); } catch (e) {}
-      showToast("已清除本站写入的 4 项浏览器存储测试留痕");
-      await probeTraces();
+    $("#btnForget")?.addEventListener("click", async e => {
+      if (busy) return showToast("请等本轮检测完成后再清除");
+      const button = e.currentTarget;
+      busy = button.disabled = true;
+      try {
+        await probeTraces(true);
+        renderChecksAndScore(false);
+        renderPortrait();
+      } finally {
+        busy = button.disabled = false;
+      }
     });
 
     // Copy Markdown/Text Report & Copy JSON
     $("#btnCopyTxt")?.addEventListener("click", () => {
+      if (isMasked())
+        return copyText(maskedTextReport(), "已复制脱敏体检摘要");
       if (R.isSharedView) {
-        const shareUrl = location.href;
+        const shareUrl = location.origin + location.pathname;
         const lines = [
-          `【WhoProbe v7.10.0 · 公开脱敏体检快照 #${R.shareId || "-"}】`,
+          `【WhoProbe v7.10.1 · 公开脱敏体检快照 #${R.shareId || "-"}】`,
           `伪装健康度: ${R.score ?? "--"}/100 (等级 ${R.grade || "-"}) · 暴露破绽: ${R.totalIssues ?? 0} 处`,
           `脱敏链接: ${shareUrl}`,
           ``,
@@ -8923,17 +9023,16 @@
         copyText(lines.join("\n"), "已复制脱敏体检摘要");
         return;
       }
-      const masked = document.body.classList.contains("is-masked");
       const pur = R.intel?.purity;
       const lines = [
-        `【WhoProbe v7.10.0 · 200项全栈指纹与出口信誉体检报告】`,
+        `【WhoProbe v7.10.1 · 200项全栈指纹与出口信誉体检报告】`,
         `伪装健康度: ${R.score ?? "--"}/100 (等级 ${R.grade || "-"}) · 暴露破绽: ${R.totalIssues ?? 0} 处`,
         `出口纯净度: ${pur ? `${pur.score}/100 (${pur.grade} 级)` : "--"} · 脏邻居: ${R.intel?.cidr?.neighbours?.dirtyCount ?? 0} 个`,
         `推断设备: ${R.osLabel || "-"} · ${R.browserLabel || "-"} · 屏幕 ${R.physScreen || "-"} @ ${R.hz ? R.hz + " Hz" : "帧率未测"}`,
         `显卡渲染: ${R.gpuDiscrete ? R.gpuDiscrete + " + " + R.gpuClean : (R.gpuClean || "-")}`,
-        `网络出口: ${masked ? "[已隐藏]" : (R.ip || "-")} (${countryName(R.ipCC)} · ${masked ? "[运营商已隐藏]" : (R.org || "-")})`,
+        `网络出口: ${R.ip || "-"} (${countryName(R.ipCC)} · ${R.org || "-"})`,
         `三维测距: 浏览器 HTTP ${R.httpRtt ?? "-"}ms / 控制帧 Pong ${R.wsPingRtt ?? "-"}ms / 服务端 TCP 握手 ${R.srvTcpRtt ?? "-"}ms / STUN UDP ${R.stunRttMs ?? "-"}ms`,
-        `浏览器摘要: ${masked ? "[已隐藏]" : (R.fpId || "-")} · 环境摘要: ${masked ? "[已隐藏]" : (R.hwId || "-")}`,
+        `浏览器摘要: ${R.fpId || "-"} · 环境摘要: ${R.hwId || "-"}`,
         ``,
         `[异常与风险项]`
       ];
@@ -8947,32 +9046,31 @@
     });
 
     $("#btnCopyJson")?.addEventListener("click", () => {
-      const masked = document.body.classList.contains("is-masked");
+      const masked = isMasked();
+      if (masked) return copyText(JSON.stringify(maskedReport(), null, 2), "已复制脱敏状态与来源");
       const payload = {
-        version: "7.10.0",
+        version: "7.10.1",
         timestamp: new Date().toISOString(),
         score: R.score,
         grade: R.grade,
         issues: R.totalIssues,
         purity: R.intel?.purity || null,
         scenarios: R.scenarios || null,
-        inspectedIp: masked ? null : (R.extIntel?.targetIp || null),
-        exit: masked ? { country: R.ipCC, netKind: R.netKind } : { ip: R.ip, country: R.ipCC, asn: R.asn, org: R.org, netKind: R.netKind },
+        inspectedIp: R.extIntel?.targetIp || null,
+        exit: { ip: R.ip, country: R.ipCC, asn: R.asn, org: R.org, netKind: R.netKind },
         rtt: { browserHttpMs: R.httpRtt, wsPingPongMs: R.wsPingRtt, serverTcpHandshakeMs: R.srvTcpRtt, stunUdpMs: R.stunRttMs, muxBurst: R.muxBurst || null },
-        packet: masked ? null : R.srv?.packet || null,
+        packet: R.srv?.packet || null,
         tls443: R.intel?.tls443 || null,
-        ids: masked ? null : { fingerprintId: R.fpId, hardwareId: R.hwId },
+        ids: { fingerprintId: R.fpId, hardwareId: R.hwId },
         checks: R.checks,
         probeStatus: R.status,
         probeSources: Object.fromEntries(SNIFFERS.map(([id]) => [id, probeSource(id)])),
-        probes: masked
-          ? Object.fromEntries(Object.entries(R.values || {}).map(([k, v]) => [k, SNIFFER_MAP[k]?.mask ? "[MASKED]" : v]))
-          : R.values
+        probes: R.values
       };
       copyText(JSON.stringify(payload, null, 2), "已复制 200 项完整 JSON 数据");
     });
 
-    $("#btnCopyUrl")?.addEventListener("click", () => copyText(location.href, "已复制页面链接"));
+    $("#btnCopyUrl")?.addEventListener("click", () => copyText(location.origin + location.pathname, "已复制页面链接"));
 
     // Privacy-Safe Share Link & Card Modal
     $("#btnShare")?.addEventListener("click", () => openOrCreateShareModal());
@@ -9021,7 +9119,6 @@
       R.v6mac,
       R.fpId,
       R.hwId,
-      R.etag?.id,
       R.exits?.ex_cn?.ip,
       R.exits?.ex_intl?.ip,
       R.exits?.ex_gpt?.ip,
@@ -9164,7 +9261,7 @@
         link2Badge: scrubClientShareText($("#topoLink2Badge")?.textContent || "TLS 1.3"),
         link2Rtt: scrubClientShareText($("#kpiRttVal")?.textContent || ""),
         link2Tone,
-        trackState: R.cacheResurrected ? "缓存 ETag 认出回访（ID 已脱敏）" : "新访客或隔离良好（ID 已脱敏）"
+        trackState: "本地存储检查结果未分享"
       },
       tiles,
       tags,
@@ -9258,7 +9355,6 @@
     // Header & Banner adjustments for Shared Snapshot View
     if ($("#ipQueryForm")) $("#ipQueryForm").hidden = true;
     if ($("#sceneSwitch")) $("#sceneSwitch").hidden = true;
-    if ($("#btnMask")) $("#btnMask").hidden = true;
     if ($("#btnCopyJson")) $("#btnCopyJson").hidden = true;
     const shBtn = $("#btnShare"), shTxt = $("#btnShareText"), shInl = $("#btnShareInline");
     if (shBtn) shBtn.hidden = false;
@@ -9357,7 +9453,7 @@
                   <span class="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">${esc(item.title)}</span>
                 </span>
                 <span class="inline-flex items-center gap-1.5 shrink-0 max-w-[58%]">
-                  <span class="py-0.5 px-1.5 rounded font-mono text-[10.5px] font-medium truncate inline-flex items-center gap-1 ${pillCls}">${renderDiffHtml(item.diff, item.lv)}</span>
+                  <span class="maskable py-0.5 px-1.5 rounded font-mono text-[10.5px] font-medium truncate inline-flex items-center gap-1 ${pillCls}">${renderDiffHtml(item.diff, item.lv)}</span>
                   <span class="text-[11px] font-medium text-blue-600 dark:text-blue-400">→</span>
                 </span>
               </button>
@@ -9435,7 +9531,7 @@
       );
       wowIcon.textContent = vt === "ok" ? "✓" : "!";
       wowTitle.textContent = vd.text || rep.summary || "脱敏体检快照";
-      wowTitle.className = "font-semibold truncate " + (
+      wowTitle.className = "maskable font-semibold truncate " + (
         vt === "bad" ? "text-rose-900 dark:text-rose-200" : vt === "warn" ? "text-amber-950 dark:text-amber-200" : "text-emerald-900 dark:text-emerald-200"
       );
     }
@@ -9461,8 +9557,8 @@
               <span class="py-0.5 px-1.5 rounded text-[10px] font-semibold shrink-0 ${pillCls}">${esc(t.status)}</span>
             </div>
             <div class="w-full min-w-0">
-              <div class="text-[13px] font-bold font-mono text-zinc-950 dark:text-white truncate">${esc(t.val)}</div>
-              <div class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400 truncate">${esc(t.sub)}</div>
+              <div class="maskable text-[13px] font-bold font-mono text-zinc-950 dark:text-white truncate">${esc(t.val)}</div>
+              <div class="maskable mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400 truncate">${esc(t.sub)}</div>
             </div>
           </div>
         `;
@@ -9513,7 +9609,8 @@
       }
       if ($(".sc-reason", card)) {
         $(".sc-reason", card).textContent = sc.reason || "";
-        $(".sc-reason", card).title = sc.reason || "";
+        $(".sc-reason", card).title = isMasked() ? "" : sc.reason || "";
+        $(".sc-reason", card).classList.toggle("maskable", isMasked());
       }
     }
     if ($("#scenarioSummaryBadge")) {
@@ -9563,14 +9660,15 @@
         $(".ck-badge", row).textContent = st.badgeTxt;
       }
       if ($(".ck-diff", row) && isCore) {
-        $(".ck-diff", row).className = `ck-diff inline-flex items-center gap-1 py-0.5 px-1.5 rounded font-mono text-[10.5px] font-medium ${st.diffCls}`;
+        $(".ck-diff", row).className = `ck-diff maskable inline-flex items-center gap-1 py-0.5 px-1.5 rounded font-mono text-[10.5px] font-medium ${st.diffCls}`;
         $(".ck-diff", row).innerHTML = !active ? "<span>不计分</span>" : renderDiffHtml(item.diff, item.level);
       }
       if ($(".ck-val", row)) {
         $(".ck-val", row).textContent = item.summary || "–";
+        $(".ck-val", row).title = isMasked() ? "" : item.summary || "";
         $(".ck-val", row).className = isCore
           ? ckValClass(item.level, row.dataset.open === "1")
-          : "ck-val text-[11.5px] text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-snug";
+          : "ck-val maskable text-[11.5px] text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-snug";
       }
       const isIssue = item.level === "bad" || item.level === "warn";
       const howLbl = $(".ck-howto-label", row);
@@ -9718,10 +9816,48 @@
     }
   }
 
+  let busy = false;
   async function runAll() {
+    if (busy) return;
+    busy = true;
+    try {
+      await scan();
+    } catch (_) {
+      const live = $("#liveStatusText");
+      if (live) live.textContent = "检测中断，可重新检测";
+      showToast("检测未完成，可重新检测");
+    } finally {
+      busy = false;
+      $("#btnRerun").disabled = false;
+      $("#btnRerunText").textContent = "重新检测";
+    }
+  }
+
+  // Isolate restricted APIs, but keep rendering errors separate from missing samples.
+  async function attempt(task) {
+    try { return await task(); }
+    catch (_) { R.interrupted = true; }
+  }
+
+  async function batch(tasks) {
+    const pending = [];
+    let last = performance.now();
+    for (const task of tasks) {
+      pending.push(attempt(task));
+      if (performance.now() - last > 10) {
+        await yieldUI();
+        last = performance.now();
+      }
+    }
+    await Promise.all(pending);
+  }
+
+  async function scan() {
     const seq = ++runSeq;
     R = { t0: performance.now(), values: {}, finished: false };
     completedSet = new Set();
+    // Start the request immediately and interpret it once the local readings are ready.
+    const initialRequest = attempt(requestServerSample);
     insights?.start();
     resetPendingScoreUI();
 
@@ -9731,51 +9867,37 @@
     const dot = $("#liveDot");
     if (dot) dot.className = "size-1.5 shrink-0 rounded-full bg-blue-600 animate-pulse";
 
-    // Reset rows visually
-    for (const [id] of SNIFFERS) {
-      const el = ROW_EL[id];
-      if (el) {
-        const v = $(".probe-val", el);
-        if (v) { v.textContent = "检测中…"; v.className = `probe-val ${SNIFFER_MAP[id]?.mask ? "maskable " : ""}font-mono text-xs text-right text-zinc-500 dark:text-zinc-400 truncate min-w-0 flex-1`; }
+    // The initial rows already contain placeholders.
+    if (seq > 1) {
+      $("#globalTip").hidden = true;
+      $("#btnForget").hidden = true;
+      $("#kpiVisitState").textContent = "检查旧标记…";
+      for (const [id, row] of Object.entries(ROW_EL)) {
+        row.dataset.status = "检测中";
+        row.dataset.why = SNIFFER_MAP[id].desc;
+        const value = $(".probe-val", row);
+        value.textContent = "检测中…";
+        value.className = `probe-val ${SNIFFER_MAP[id].mask ? "maskable " : ""}font-mono text-xs text-right text-zinc-500 dark:text-zinc-400 truncate min-w-0 flex-1`;
       }
+      if (activeWorkspaceTab === "probes") applyExplorerFilter();
     }
     updateProgress();
 
-    // Phase 1: Synchronous & Instant Local Probes (< 30ms)
+    await yieldUI();
     resetInputLog();
-    probeLocale();
-    probeIntlDeep();
-    probeTzDst();
-    probeTzName();
-    probeDeviceAndSpecs();
-    probeStackFmt();
-    probeNavAndPrefs();
-    probePopupBlocker();
-    probeLiesAndIframe();
-    probeWinChrome();
-    probeMqScreen();
-    probeAutoKeys();
-    probeJsEnv();
-    probeNavProps();
-    probeJitWarm();
-    initInteractiveProbes();
+    await batch([probeLocale, probeIntlDeep, probeTzDst, probeTzName,
+      probeDeviceAndSpecs, probeStackFmt, probeNavAndPrefs, probePopupBlocker,
+      probeLiesAndIframe, probeWinChrome, probeMqScreen, probeAutoKeys,
+      probeJsEnv, probeNavProps, probeJitWarm, initInteractiveProbes]);
 
     insights?.phase("同步");
-    // Phase 2: Fonts, Graphics, Canvas & High-Entropy Hints (needed for composite IDs & portrait)
-    await Promise.all([
-      probeFonts(),
-      probeGraphics(),
-      probeCanvas(),
-      probeSubpixelAndEngine()
-    ]);
-    await probeGpuFp();
-    await probeHighEntropyHints();
-    probeMobileConsistency();
-    probeWasmFeatures();
-    probeCpuArch();
-    probeSysFont();
-    probeStealth();
-    probeAudioLatency();
+    await yieldUI();
+    await batch([probeFonts, probeGraphics, probeCanvas, probeSubpixelAndEngine]);
+    await yieldUI();
+    await attempt(probeGpuFp);
+    await attempt(probeHighEntropyHints);
+    await batch([probeMobileConsistency, probeWasmFeatures, probeCpuArch,
+      probeSysFont, probeStealth, probeAudioLatency]);
 
     // Render early partial portrait & checks while network probes finish
     if (seq !== runSeq) return;
@@ -9785,97 +9907,61 @@
 
     insights?.phase("图形与环境");
     // Phase 3: 全并行启动服务端抓包、多源出口情报、分流矩阵与异步硬件探针（消除高延迟住宅代理串行等待！）
-    // 先发出首包 /api/who/me 以优先捕获干净 TCP SYN，80ms 后立即并发启动全部探针；一旦关键链路返回即渐进刷新 UI
-    const pSrv = probeServer().then(() => {
-      if (seq === runSeq) {
+    let queued = false;
+    const renderPartial = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (seq !== runSeq || R.finished) return;
         renderChecksAndScore(false);
         renderPortrait();
         renderTargetSimulator();
-      }
-    });
+      });
+    };
+    const pSrv = attempt(() => probeServer(initialRequest)).then(renderPartial);
     // 在 20 路跨域并发探测挤占蜂窝上行队列前，先在空闲复用连接上完成 2 次轻量基准测距
     await Promise.race([pSrv, new Promise(r => setTimeout(r, 450))]);
     if (seq !== runSeq) return;
-    await measureCleanPrePing();
+    await attempt(measureCleanPrePing);
     if (seq !== runSeq) return;
 
-    const pIntel = probeIntel().then(() => {
-      if (seq === runSeq) {
-        renderChecksAndScore(false);
-        renderPortrait();
-        renderTargetSimulator();
-      }
-    });
-    const pExits = probeQuicAndExits().then(() => {
-      if (seq === runSeq) {
-        renderChecksAndScore(false);
-        renderPortrait();
-        renderTargetSimulator();
-      }
-    });
+    const pIntel = attempt(probeIntel).then(renderPartial);
+    const pExits = attempt(probeQuicAndExits).then(renderPartial);
     // 等待 pSrv 完成或最多 1.2s 后启动延迟与微脉冲探测，既保证 R.srvTcpRtt 就绪，又绝不被慢连接卡死
-    const pLat = Promise.race([pSrv, new Promise(r => setTimeout(r, 1200))]).then(() => probeLatency());
+    const pLat = Promise.race([pSrv, new Promise(r => setTimeout(r, 1200))]).then(() => attempt(probeLatency));
     // WebSocket 控制帧主动 Ping 与 TLS 扩展洗牌验真在 pLat 后衔接（wss:// 新连接同时为 TLS 扩展洗牌提供第 2+ 个握手样本）
-    const pWsAndTls = pLat.then(() => probeWsPing()).then(() => probeTlsPerm()).then(() => probeExitDrift());
+    const pWsAndTls = pLat.then(() => attempt(probeWsPing))
+      .then(() => attempt(probeTlsPerm)).then(() => attempt(probeExitDrift));
     // 多区域光速测距在微脉冲测速完成后再启动，避免并发请求干扰粘包/抖动时序
     const pGeo = pLat.then(() => probeRttGeo()).catch(() => setNA("rttgeo", "全球测距异常中止"));
 
     // 等情报先返回，才能与多库定位比对
-    const pGeoVerify = pIntel.then(() => probeGeoVerify());
-
-    await Promise.all([
-      pSrv,
-      pIntel,
-      pGeoVerify,
-      pLat,
-      pWsAndTls,
-      pGeo,
-      pExits,
-      probeQuicParams(),
-      probeDns(),
-      probeWebrtc(),
-      probeAudioStack(),
-      probeRefreshRate(),
-      probeKeyboard(),
-      probeVoices(),
-      probeAsyncHardware(),
-      probePermissions(),
-      probeAdblock(),
-      probeChromeExtWar(),
-      probeWorkerRealm(),
-      probeSwRealm(),
-      probeEtag(),
-      probeTraces(),
-      probeDomExtensions(),
-      probeFontLocal(),
-      probeCdp(),
-      probeIncognito(),
-      probeIpcFlood(),
-      probeCspBypass(),
-      probeGlWorker(),
-      probeRtcSdp()
-    ]);
+    const pGeoVerify = pIntel.then(() => attempt(probeGeoVerify));
+    const local = batch([probeQuicParams, probeDns, probeWebrtc, probeAudioStack,
+      probeRefreshRate, probeKeyboard, probeVoices, probeAsyncHardware, probePermissions,
+      probeAdblock, probeChromeExtWar, probeWorkerRealm, probeSwRealm, probeEtag,
+      probeTraces, probeDomExtensions, probeFontLocal, probeCdp, probeIncognito,
+      probeIpcFlood, probeCspBypass, probeGlWorker, probeRtcSdp]);
+    await Promise.all([pSrv,pIntel,pGeoVerify,pLat,pWsAndTls,pGeo,pExits,local]);
 
     if (seq !== runSeq) return;
 
     insights?.phase("网络与异步");
     // Phase 4: Derived Cross-Source Probes (Candidate IP Meta Reconciliation, Mux Jitter Cross-Check, IPv6 MAC, Shield Attribution, Composite Hardware/FP IDs)
-    await reconcileCandidateIpMeta();
-    refreshMuxJitterProbe();
-    probeV6Mac();
-    probeShield();
-    probeHeaderForensics();
-    probeClockSrc();
-    refreshRttGeoProbe();
-    probeInputTrust();
-    probeBioDyn();
-    await probeHeadless();
-    probeChGrease();
-    probeAiGeo();
-    probeFocus();
-    await probeCompositeIds();
+    await attempt(reconcileCandidateIpMeta);
+    await batch([refreshMuxJitterProbe, probeV6Mac, probeShield, probeHeaderForensics,
+      probeClockSrc, refreshRttGeoProbe, probeInputTrust, probeBioDyn]);
+    await attempt(probeHeadless);
+    await batch([probeChGrease, probeAiGeo, probeFocus]);
+    await attempt(probeCompositeIds);
 
+    for (const [id] of SNIFFERS) {
+      if (!completedSet.has(id)) setNA(id, "本轮未取得读数");
+    }
     R.finished = true;
+    updateProgress();
+    applyExplorerFilter();
     insights?.phase("汇总", true);
     const elapsedSec = ((performance.now() - R.t0) / 1000).toFixed(1);
 
@@ -9892,8 +9978,7 @@
     if (dot) dot.className = "size-1.5 shrink-0 rounded-full bg-emerald-500";
     const elap = $("#portraitElapsed");
     if (elap) elap.textContent = `${elapsedSec}s · ${SNIFFERS.length} 项探针`;
-    if (rerunBtn) rerunBtn.disabled = false;
-    if (rerunTxt) rerunTxt.textContent = "重新检测";
+    if (R.interrupted) showToast("部分检测未能运行，可在探针库查看未测项");
     if ($("#btnShare")) $("#btnShare").hidden = false;
     if ($("#btnShareInline")) $("#btnShareInline").hidden = false;
   }

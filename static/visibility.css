@@ -84,3 +84,47 @@
 .wp-device h1 { font-size: 1.6rem; }
 .wp-device button { font-size: 1rem; margin: .25rem; }
 .wp-device output { display: block; margin: .5rem; overflow-wrap: anywhere; }
+
+
+/* Keep search controls usable as the probe list narrows to one column. */
+#probeFilters {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .5rem;
+  color: #475569; font-size: .8rem;
+}
+#probeFilters select {
+  background: #f5f7fa; border: 1px solid #dce3eb; border-radius: .5rem;
+  padding: .4rem .6rem; min-height: 2.2rem; cursor: pointer;
+}
+#probeMatches { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+#resetProbes { padding: .45rem .25rem; font-weight: 600; color: #1d4ed8; }
+#resetProbes:hover { text-decoration: underline; }
+#probeEmpty { padding: 2.5rem 1rem; text-align: center; font-size: .875rem; }
+.dark #probeFilters { color: #cbd5e1; }
+.dark #probeFilters select { color-scheme: dark; background: #1e2633; border-color: #374151; }
+.dark #resetProbes { color: #93c5fd; }
+#explorerSection :is(select,button,input):focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+#globalTip { max-width: min(24rem, 100vw - 1.5rem); overflow-wrap: anywhere; }
+@media (max-width: 639px) {
+  #probeFilters select { flex: 1 1 40%; }
+  #probeMatches { margin-inline-start: 0; margin-inline-end: auto; }
+  #explorerSection .probe-row { flex-direction: column; align-items: stretch; gap: .3rem; }
+  #explorerSection .probe-row > :first-child { max-width: 100%; }
+  #explorerSection .tip-trigger { width: 1.5rem; height: 1.5rem; margin-inline-start: auto; }
+  #explorerSection .probe-val { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+}
+/* Replace identifying readings with status and suppress private tooltips. */
+body.is-masked .maskable, body.is-masked .maskable:hover {
+  transition: none; filter: none; pointer-events: none;
+  color: transparent !important; background: #94a3b84d; border-radius: .25rem;
+}
+body.is-masked #fpSigil { visibility: hidden; }
+.is-masked .probe-row:not([data-status="待手动"]) .probe-val { display: none; }
+.is-masked .probe-row:not([data-status="待手动"])::after {
+  content: attr(data-status); font-size: .75rem; opacity: .8;
+}
+body.is-masked .probe-row[data-status="待手动"] .probe-val.maskable,
+body.is-masked .probe-row[data-status="待手动"] .probe-val.maskable:hover {
+  color: inherit !important; background: none; filter: none;
+  pointer-events: auto; user-select: auto;
+}
+body.is-masked #ipQueryInput:not(:placeholder-shown) { color: transparent; }

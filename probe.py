@@ -6,7 +6,7 @@
   2. 客户端 IP 归属 / ASN / 机房与代理属性 / PTR 反向解析 (双源容灾 + 内存 TTL 缓存)
   3. Linux 旁路只读抓包解析真实 TCP SYN (TTL / Window / MSS / MTU / TCP Options / JA4T / OS)
      与 TLS ClientHello (JA3 / JA4 / GREASE / ALPN / Cipher & Extension 计数) —— 零侵入 Nginx 443
-  4. 无状态 HTTP ETag 缓存追踪探针 (/api/who/etag) 与低开销 RTT 测速 (/api/who/ping)
+  4. HTTP ETag 缓存协商探针 (/api/who/etag) 与低开销 RTT 测速 (/api/who/ping)
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import argparse
 import base64
 import collections
 import concurrent.futures
+import functools
 import gzip
 import hashlib
 import hmac
@@ -2300,6 +2301,32 @@ def detect_proxy_headers(headers, real_ip: str = "", trusted_cf: bool = False) -
     return {"names": names, "xffHops": hops, "via": via, "suspect": bool(names or hops)}
 
 
+@functools.lru_cache(maxsize=32)
+def _asset_versions(path: Path, mtime_ns: int, size: int, inode: int) -> tuple[bytes, bytes | None, str]:
+    """Only small public files; never cache per-request receipts or API results."""
+    body = path.read_bytes()
+    encoded = None
+    if path.suffix in {".css", ".js", ".svg"} and len(body) > 512:
+        encoded = gzip.compress(body, compresslevel=5, mtime=0)
+    # The same weak validator is shared by all visitors and both encodings.
+    tag = 'W/"' + hashlib.sha256(body).hexdigest()[:24] + '"'
+    return body, encoded, tag
+
+
+def _gzip_allowed(values: list[str]) -> bool:
+    wildcard = False
+    for part in ",".join(values).lower().split(","):
+        name, sep, param = part.partition(";")
+        if name.strip() not in ("gzip", "*"):
+            continue
+        match = re.fullmatch(r"\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)\s*", param)
+        allowed = not sep or bool(match and float(match[1]) > 0)
+        if name.strip() == "gzip":
+            return allowed
+        wildcard = allowed
+    return wildcard
+
+
 class WhoProbeHandler(BaseHTTPRequestHandler):
     server_version = "WhoProbe/2.0"
     _head_only = False
@@ -2308,7 +2335,33 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
         return  # 不记录访问者 IP 日志，保护隐私且保持安静
 
     def _accepts_gzip(self) -> bool:
-        return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+        return _gzip_allowed(self.headers.get_all("Accept-Encoding", []))
+
+    def _serve_asset(self, path: Path, content_type: str) -> None:
+        info = path.stat()
+        if info.st_size > 2 * 1024 * 1024 or path.suffix not in (".css", ".js", ".svg", ".webm"):
+            self._send_bytes(path.read_bytes(), content_type, cache_control="public, max-age=300")
+            return
+        raw, compressed, tag = _asset_versions(path, info.st_mtime_ns, info.st_size, info.st_ino)
+        matches = self.headers.get_all("If-None-Match", [])
+        unchanged = any(v.strip().removeprefix("W/") in ("*", tag[2:])
+                        for header in matches for v in header.split(","))
+        gzip_ok = compressed is not None and self._accepts_gzip()
+        body = compressed if gzip_ok else raw
+        self.send_response(HTTPStatus.NOT_MODIFIED if unchanged else HTTPStatus.OK)
+        self.send_header("Cache-Control", "public, max-age=300")
+        self.send_header("ETag", tag)
+        if compressed is not None:
+            self.send_header("Vary", "Accept-Encoding")
+        if not unchanged:
+            self.send_header("Content-Type", content_type)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            if gzip_ok:
+                self.send_header("Content-Encoding", "gzip")
+        self.end_headers()
+        if not unchanged and not self._head_only:
+            self.wfile.write(body)
 
     def _send_bytes(
         self,
@@ -2329,9 +2382,10 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
                 "Permissions-Policy",
                 "local-network-access=(), local-network=(), loopback-network=(), encrypted-media=(), bluetooth=(), publickey-credentials-get=(), publickey-credentials-create=(), camera=(), microphone=(), usb=(), serial=(), hid=(), midi=(), payment=(), idle-detection=(), window-management=(), local-fonts=(), display-capture=()",
             )
+        if len(body) > 512 and content_type != "application/octet-stream":
+            self.send_header("Vary", "Accept-Encoding")
         if use_gzip:
             self.send_header("Content-Encoding", "gzip")
-            self.send_header("Vary", "Accept-Encoding")
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
@@ -2964,15 +3018,14 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "items": items}, cache_control="private, max-age=180")
             return
 
-        # 2) 无状态 HTTP ETag 缓存追踪演示探针 (零服务端存储)
+        # 2) All clients get the same demonstration validator. Never echo legacy IDs.
         if path == "/api/who/etag":
-            inm = (self.headers.get("If-None-Match") or "").strip().strip('"').replace("W/", "").strip('"')
-            if inm and len(inm) <= 48 and all(c in "0123456789abcdef" for c in inm.lower()):
-                token = inm.lower()
-                seen_before = True
-            else:
-                token = secrets.token_hex(8)
-                seen_before = False
+            token = "whoprobe-cache-v1"
+            seen_before = any(
+                item.strip().removeprefix("W/") == f'"{token}"'
+                for header in self.headers.get_all("If-None-Match", [])
+                for item in header.split(",")
+            )
             self._send_json(
                 {"ok": True, "etagId": token, "seenBefore": seen_before},
                 cache_control="private, no-cache, max-age=0, must-revalidate",
@@ -3079,7 +3132,7 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
         if path.startswith("/assets/"):
             rel = path.removeprefix("/assets/")
             target = (STATIC_DIR / rel).resolve()
-            if str(target).startswith(str(STATIC_DIR)) and target.is_file():
+            if target.is_relative_to(STATIC_DIR.resolve()) and target.is_file():
                 ctype, _ = mimetypes.guess_type(str(target))
                 if target.suffix == ".js":
                     ctype = "application/javascript; charset=utf-8"
@@ -3087,11 +3140,7 @@ class WhoProbeHandler(BaseHTTPRequestHandler):
                     ctype = "text/css; charset=utf-8"
                 elif target.suffix == ".svg":
                     ctype = "image/svg+xml"
-                self._send_bytes(
-                    target.read_bytes(),
-                    ctype or "application/octet-stream",
-                    cache_control="public, max-age=300",
-                )
+                self._serve_asset(target, ctype or "application/octet-stream")
                 return
 
         if path == "/favicon.ico":

@@ -9,6 +9,7 @@ const vm = require("node:vm");
 const app = fs.readFileSync(path.join(__dirname, "../static/app.js"), "utf8");
 const instrumented = app.replace(/\}\)\(\);\s*$/, `
   globalThis.tests = {
+    maskedReport, maskedTextReport,
     readWorker: probeWorkerRealm,
     readIframe: probeLiesAndIframe,
     readShared: probeSwRealm,
@@ -991,9 +992,19 @@ test("real IP leaks cap score to D/F in both disguise and privacy perspectives, 
     }
   }
 
-  // 4) Stateless ETag cache resurrection after clearing LocalStorage penalizes privacy mode as high-risk ("bad")
+  // A public validator and an unavailable store are not evidence of a missed local marker.
+  for (const state of [
+    { traceSurvived: [], etag: { seen: true } },
+    { traceSurvived: ["CacheStorage"], traceUnknown: ["LocalStorage"] },
+    { traceSurvived: ["LocalStorage", "IndexedDB"] },
+  ]) {
+    const h = harness({ state: { ...tier5ResidentialShielded, ...state } });
+    h.setScene("privacy");
+    assert.equal(h.score(), 100);
+  }
+  // An old marker in another store despite an observed empty LocalStorage remains actionable.
   const hResurrect = harness({
-    state: { ...tier5ResidentialShielded, traceSurvived: [], etag: { seen: true, id: "deadbeef" } },
+    state: { ...tier5ResidentialShielded, traceSurvived: ["IndexedDB"], traceUnknown: [] },
   });
   hResurrect.setScene("privacy");
   const resScore = hResurrect.score();
@@ -1039,4 +1050,27 @@ test("policy denial, enumeration failure and lack of energy efficiency are disti
   await h.readHardware();
   assert.equal(h.getState().status.hwdec,"未测");
   assert.equal(h.check().hwvirt.level,"ok");
+});
+
+test("masked reports contain only known statuses and scores, never private evidence", () => {
+  const secret = "private-192.0.2.3";
+  const api = harness({state: {
+    ip: secret, fpId: secret, hwId: secret, score: 72, grade: "C",
+    status: { ip:"已返回", geo:"未测", geoloc:"待手动", fpid:secret, other:secret },
+    values: {ip:secret, os:secret, canvas:secret},
+    intel: {tls443:{name:secret}}, srv:{packet:{tcp:secret}},
+    checks: {tz:{level:"warn",summary:secret}, fp:{level:secret}, other:{level:secret}},
+  }});
+  const report = api.maskedReport();
+  assert.equal(report.score,72);
+  assert.equal(report.checks.tz,"warn");
+  assert.equal(report.checks.fp,"info");
+  assert.equal(report.probeStatus.ip,"已返回");
+  assert.equal(report.probeStatus.geoloc,"待手动");
+  assert.equal(report.probeSources.geoloc,"用户授权");
+  assert.equal(report.probeStatus.fpid,"检测中");
+  assert.equal(Object.keys(report.probeStatus).length,200);
+  assert.match(api.maskedTextReport(),/可疑/);
+  assert(!JSON.stringify(report).includes(secret));
+  assert(!api.maskedTextReport().includes(secret));
 });

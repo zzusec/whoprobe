@@ -37,17 +37,17 @@
     if (next) { run.me = true; put("run","本站 /me","已收到响应"); }
     hints ??= run?.hints;
     if (run) run.hints = hints;
-    const data = navigator.userAgentData;
+    const data = safe(() => navigator.userAgentData);
     const signals = [
-      ["语言", "accept-language", navigator.languages?.join(", ")],
+      ["语言", "accept-language", safe(() => navigator.languages?.join(", "))],
       ["浏览器品牌", "sec-ch-ua", data?.brands?.map(x => x.brand + " " + x.version).join(", ")],
       ["移动标志", "sec-ch-ua-mobile", data?.mobile],
       ["设备形态", "sec-ch-ua-form-factors", hints?.formFactors?.join(", ")],
       ["平台", "sec-ch-ua-platform", data?.platform],
       ["来源（仅 origin）", "referer", safe(() => new URL(document.referrer).origin)],
-      ["GPC", "sec-gpc", navigator.globalPrivacyControl],
-      ["DNT（旧信号）", "dnt", navigator.doNotTrack],
-      ["省流", "save-data", navigator.connection?.saveData]
+      ["GPC", "sec-gpc", safe(() => navigator.globalPrivacyControl)],
+      ["DNT（旧信号）", "dnt", safe(() => navigator.doNotTrack)],
+      ["省流", "save-data", safe(() => navigator.connection?.saveData)]
     ];
     put("request", "顺序", "原导航 → 本轮 /me → 脚本。提示可在首页响应后才启用；缺失不等于关闭。");
     for (const [title, key, js] of signals) {
@@ -284,7 +284,7 @@
     }
     window.addEventListener("online",networkEvent);
     window.addEventListener("offline",networkEvent);
-    navigator.connection?.addEventListener("change",networkEvent);
+    safe(() => navigator.connection?.addEventListener("change",networkEvent));
     document.addEventListener("fullscreenchange",context);
     document.addEventListener("click",activation,true);
     activation();

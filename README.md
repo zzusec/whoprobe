@@ -1,6 +1,10 @@
-# WhoProbe v7.10.0 · 网站能看到什么
+# WhoProbe v7.10.1 · 网站能看到什么
 
 打开「网站视角」→「本次访问的客户端读数」，可对照首页、后续 /me 和 JS 可见字段，查看页面策略、前后台与缓存恢复、网络分段、加载体验、显示、编解码及存储。耗时是当前页的样本；浏览器无法提供完整交互分母时只显示已见最长事件。新增面板不随公开分享上传；重测保留原导航，探针说明和本地 JSON 标出主要来源与完成状态。
+
+在「探针」中可组合筛选分类、来源、状态和关键词，快速定位未测或待手动的项目。启用打码后，搜索不匹配原始读数，单行仅复制状态，摘要和 JSON 只保留评分、检查等级、状态及来源。关闭打码后可复制完整报告。
+
+常规检测不会写入旧版的四处随机标记。若检测到残留，可在「环境摘要」中清除本站旧版存储标记，不影响偏好设置和 HTTP 缓存。ETag 演示使用相同的公共测试值，只用于验证缓存协商。测试存储写入请在「网站视角」中手动发起。
 
 手动实验支持本站临时存储读写、键盘遮挡、3 秒静音样片、尺寸提示和上传下载各 256 KiB 的小样本测速（另有计时请求，最长 12 秒）。/size-check 打开顶层导航协商提示，/size-result 恢复默认提示；提示按源生效。/device-check 单独请求摄像头、麦克风或多屏授权，只在本地展示参数。部署需 HTTPS 或可信本机环境，支持 /who/ 前缀。
 
@@ -35,7 +39,7 @@ Linux 抓包用 IPv4/IPv6 的 TCP 四元组匹配，默认只信回环反代的�
 [![Probes](https://img.shields.io/badge/Probes-200%20L3--L7-10b981.svg)](#8-大观测层与-200-项真实探针)
 [![Anti-Detect Checks](https://img.shields.io/badge/Cross--Layer%20Checks-24-ef4444.svg)](#24-项跨层伪装与信誉交叉核验)
 
-> **WhoProbe v7.10.0** 是一款**零第三方 Python 依赖**的全栈（L3 网络包头 → L4 传输与内核时钟 → QUIC Initial `JA4Q` 与 HTTP/2 Akamai 原始帧 → 主动 `:443` 反向证书验真 → 多源 BGP/RIR/DNSBL 出口信誉 → 浏览器图形/硬件/多界防篡改运行时）指纹与代理伪装自检平台，内置 **Speedtest 风格零 IP 隐私脱敏分享短链 (`/r/<id>`) 与动态 SVG 结果徽章 (`/r/<id>.svg`)**。
+> **WhoProbe v7.10.1** 是一款**零第三方 Python 依赖**的全栈（L3 网络包头 → L4 传输与内核时钟 → QUIC Initial `JA4Q` 与 HTTP/2 Akamai 原始帧 → 主动 `:443` 反向证书验真 → 多源 BGP/RIR/DNSBL 出口信誉 → 浏览器图形/硬件/多界防篡改运行时）指纹与代理伪装自检平台，内置 **Speedtest 风格零 IP 隐私脱敏分享短链 (`/r/<id>`) 与动态 SVG 结果徽章 (`/r/<id>.svg`)**。
 >
 > **English Summary**: Zero-dependency Python + vanilla JS L3–L7 browser, protocol-stack & multi-source egress reputation inspector. Combines passive Linux `AF_PACKET` BPF sniffing (`TCP SYN` TTL/Window/MSS/MTU/`JA4T`/DF/IPID + `TSval` kernel `Hz` stateless SYN-spoof detection + `TLS ClientHello` `JA4`/`JA3`/GREASE/PQ-KEM/ECH + cross-connection extension permutation check), RFC 9001 `QUIC v1/v2 Initial` decryption (`JA4Q` + `quic_transport_parameters`), raw HTTP/2 Akamai frame fingerprinting, server-initiated RFC 6455 WebSocket `Ping/Pong` RTT, active `:443` VLESS-Reality stolen-certificate back-probing, 8-source weighted log-odds IP intelligence, BGP/RDAP/PeeringDB fake-ISP & lease detection, 12 DoH DNSBLs + 15 CIDR netsets + `/24` dirty-neighbour scoring, 6 business scenario suitability meters, live proxy-port back-scan, 18-region speed-of-light RTT triangulation, big-vendor anti-bot parity checks (BotD / CreepJS / Akamai / TikTok lists), 5-realm cross-checks (Main / iframe / Worker / SharedWorker / ServiceWorker), 200 client/server probes, and Speedtest-style zero-IP shareable snapshot links (`/r/<id>` & `/r/<id>.svg`).
 
@@ -43,7 +47,7 @@ Linux 抓包用 IPv4/IPv6 的 TCP 四元组匹配，默认只信回环反代的�
 
 ## 核心透视能力（为什么常规检测站看不穿你的破绽？）
 
-常规「查看我的 IP」或纯前端指纹站只能看到单侧表层数据，而 **WhoProbe v7.10.0** 同时站在**服务端网卡底层、全球欺诈情报网与浏览器沙箱内部**做多维交叉审判：
+常规「查看我的 IP」或纯前端指纹站只能看到单侧表层数据，而 **WhoProbe v7.10.1** 同时站在**服务端网卡底层、全球欺诈情报网与浏览器沙箱内部**做多维交叉审判：
 
 1. **只读旁路抓包 + 跨包内核时钟防改包（L3/L4）**：通过只读 `AF_PACKET` + 内核 BPF 旁路嗅探 443 握手包（无需替换现有 Nginx），提取首个 `TCP SYN` 的初始 TTL、窗口、MSS/MTU、`JA4T` 及 `TLS ClientHello` (`JA4` / `JA3` / `X25519MLKEM768` / `ECH` / `ALPS`)；并跨包追踪 IPv4 `DF`、`IPID` 序列与 `TCP Timestamp (TSval)` 内核节拍频率 (`Hz`)，直接拆穿仅篡改首个 SYN 包的 `osfuscate` 无状态改包脚本。
 2. **主动 `:443` 反向穿透与 VLESS-Reality 偷证书识别**：服务端异步回连出口 IP 的 `:443` 端口校验 TLS 证书——若非 Microsoft / Apple / Yahoo / Amazon / Cloudflare 官方 ASN 却返回上述大厂官网证书，直接实锤 **VLESS-Reality 借用证书伪装节点**。
@@ -178,7 +182,7 @@ SNIFF_IFACE=ens5 docker compose --profile sniffer up -d whoprobe-sniffer
 | **5. 区域与语言 (`loc`)** | 15 | `navigator.languages`、IANA 时区、夏令时与 2005/2015 历史规则断裂 (`tzdst`)、Date 时钟源一致性 (`clocksrc`)、Date 时区名暴露界面语言 (`tzname`)、12/24 小时制、Intl 默认数字/货币/日历、`Intl.Collator` Unicode ICU 排序规则指纹 (`intlcoll`)、Intl 6 大构造器区域一致性 (`intldeep`)、离线 TTS 语音包、物理键盘布局 |
 | **6. 硬件与图形栈 (`dev`)** | 45 | 系统与内核真实版本、CPU 核数与架构、RAM/堆上限、渲染像素估值与多屏扩展、CSS 媒体查询 vs JS 屏幕读数 (`mqscreen`)、移动端仿真一致性 (`mobilex`)、P3/Rec2020/HDR、前台渲染帧率、WebGL 双显卡与硬件参数、**`highp` 着色器 ALU 尾数与压缩纹理架构核验 (`gpufp`)**、WebGPU 双适配器与 Feature、音频栈、WASM SIMD 与 VM-Exit 抢占抖动 (`cpubench`)、**JS 引擎 JIT 编译预热加速曲线 (`jitwarm`)**、13 项 WASM 提案内核代际 (`wasmfeat`)、FontFace `local()` 字体旁路 (`fontlocal`)、浮点 NaN 位模式 CPU 架构 (`cpuarch`)、CSS 系统字体关键字 (`sysfont`)、navigator 厂商属性一致性 (`navprops`)、原生表单控件亚像素几何 (`uigeom`)、跨系统字体光栅化彩边率与 Gamma (`fontrast`)、视频解码能效预测、V8/Blink 真实版本下限测试、`Error.stack` 调用栈语法互证 (`stackfmt`) |
 | **7. 浏览器与防篡改 (`brw`)** | 38 | 外观/对比度/动画无障碍媒体查询、权限静默状态、WebDriver 自动化痕迹、CDP Runtime 附着与注入帧 (`cdp`)、无头窗口外框 (`winchrome`)、无痕窗口侧信道 (`incog`)、`isTrusted` 合成事件与机械轨迹 (`input`)、**精细行为生物动力学：速度变异/滚轮连续性/按键驻留 (`biodyn`)**、59 个自动化框架全局标记 (`autokeys`)、Node / Electron / jsdom 宿主 (`jsenv`)、无头渲染特征 (`headless`)、stealth 补丁残留 (`stealth`)、焦点与用户激活 (`focus`)、`--disable-ipc-flooding-protection` 洪泛限流开关 (`ipcflood`)、CSP 绕过检测 (`cspbypass`)、`--disable-popup-blocking` 无手势弹窗开关 (`popupblk`)、Worker `OffscreenCanvas` 显卡跨线程核验 (`glworker`)、**第 4/5 界 `SharedWorker` 与 `ServiceWorker` 即采即销核验 (`swrealm`)**、AdBlock 双重实测、注入扩展识别、36 款 Chrome 扩展 `chrome-extension://` 扫描、Web Worker 独立线程交叉核验、洁净 `iframe` 沙箱核验、52 项原生 API 谎言检测、防指纹护盾归因、7 大追踪器手动拦截实测、**本机代理与指纹浏览器控制端口手动自检 (`localport`)** |
-| **8. 跨站追踪指纹 (`fp`)** | 24 | 跨站综合指纹 ID、非唯一环境特征摘要、无状态 HTTP `ETag` 缓存追踪、4 大浏览器存储复活测试、Canvas 2D 与 16×16 棋盘格隐蔽加噪陷阱、WebGL 着色像素回读、OfflineAudio 压缩与 ConstantSource 加噪陷阱、AudioContext 基础延迟 (`audiolat`)、52 款字库画像、DOMRect/SVG/TextMetrics 亚像素指纹、超越函数数学库指纹、时钟粒度、可选硬件定位与传感器噪声实测 |
+| **8. 跨站追踪指纹 (`fp`)** | 24 | 跨站综合指纹 ID、非唯一环境特征摘要、HTTP `ETag` 缓存协商、4 项旧存储标记检查、Canvas 2D 与 16×16 棋盘格隐蔽加噪陷阱、WebGL 着色像素回读、OfflineAudio 压缩与 ConstantSource 加噪陷阱、AudioContext 基础延迟 (`audiolat`)、52 款字库画像、DOMRect/SVG/TextMetrics 亚像素指纹、超越函数数学库指纹、时钟粒度、可选硬件定位与传感器噪声实测 |
 
 > **主动回探说明**：默认关闭。如确有授权且启用 `--active-probe`，主动回探仍仅接受明确请求的当前可验证出口；任意外部 `?ip=` 查询只使用被动情报。证书与开放端口只是线索，并不证明使用某种代理协议。
 
@@ -220,7 +224,7 @@ SNIFF_IFACE=ens5 docker compose --profile sniffer up -d whoprobe-sniffer
 | `GET /api/who/me` | 返回客户端出口、GeoIP/ASN/PTR、Nginx TLS 元数据、HTTP 原始头序及旁路抓包捕获的 `packet.tcp` (`JA4T`/TTL/MTU/DF/IPID/`tsHz`) 与 `packet.tlsClientHello` (`JA4`/`JA3`/GREASE/PQ-KEM/ECH) |
 | `GET /api/who/intel[?ip=...]` | 聚合 8 源欺诈/GeoIP 加权投票、RDAP/PeeringDB/RIPEstat ASN 与租赁审计、12 项 DoH DNSBL、15 项 CIDR 网段库、`/24` 脏邻居、Shodan/OTX/SFS/Tor 及 `:443` Reality 证书回探 |
 | `GET /api/who/geo-verify[?ip=...]` | Geofeed (RFC 8805) 自报位置与 Globalping 多地反向测距；结果仅作线索，不参与评分 |
-| `GET /api/who/etag` | 零数据库无状态 HTTP `ETag` / `If-None-Match` 缓存追踪实测接口 |
+| `GET /api/who/etag` | 公共测试标签 HTTP `ETag` / `If-None-Match` 缓存协商实测接口 |
 | `GET /api/who/ping?seq=...` | 微秒级 `serverPerfUs` 单调时钟戳与微脉冲粘包/RTT 测距接口 |
 | `GET /api/who/ws-ping` | WebSocket 升级后由服务端主动发送两轮 RFC 6455 `0x89 Ping` 控制帧并计时 `0x8A Pong` 返回 |
 | `GET /api/who/quic` | 报告独立 QUIC Initial 采集器是否启动；无同连接证据时不返回指纹 |

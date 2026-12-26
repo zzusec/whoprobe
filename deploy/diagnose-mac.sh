@@ -121,6 +121,17 @@ if command -v ss >/dev/null 2>&1; then
 else
   echo "未找到 ss"
 fi
+echo "=== Nginx 中 who.llkan.com 的路由 ==="
+if command -v nginx >/dev/null 2>&1; then
+  routes=$(nginx -T 2>/dev/null | grep -E -B 3 -A 120 "server_name[[:space:]].*who[.]llkan[.]com" | grep -E "configuration file|listen[[:space:]]|server_name[[:space:]]|location[[:space:]]|proxy_pass[[:space:]]|root[[:space:]]|alias[[:space:]]|include[[:space:]]" || true)
+  if [ -n "$routes" ]; then
+    printf "%s\n" "$routes"
+  else
+    echo "未找到 who.llkan.com 的 server_name 配置"
+  fi
+else
+  echo "未安装 Nginx"
+fi
 '
 printf -v remote_q '%q' "$remote"
 

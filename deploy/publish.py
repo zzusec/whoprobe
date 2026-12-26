@@ -8,11 +8,16 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+
+HTTP_PORT = 18899
+BRIDGE_PORT = 18449
+PROC = Path("/proc")
 
 
 def systemd(unit, key):
@@ -21,15 +26,64 @@ def systemd(unit, key):
     ).strip()
 
 
-def service_port(unit):
-    pid = int(systemd(unit, "MainPID"))
-    args = Path(f"/proc/{pid}/cmdline").read_bytes().decode().split("\0")
-    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    parser.add_argument("--port", type=int, default=8899)
-    return parser.parse_known_args(args)[0].port
+def listener(port):
+    """仅核对 Nginx 配置中的本机端口，不从服务名或 Python 进程名猜测。"""
+    if not shutil.which("ss"):
+        return None
+    lines = subprocess.check_output(["ss", "-Hlntp", f"sport = :{port}"], text=True)
+    if not lines.strip():
+        return None
+    pids = set(re.findall(r"\bpid=(\d+)", lines))
+    if len(pids) != 1:
+        raise RuntimeError(f"无法确定端口 {port} 的唯一监听进程")
+    return int(pids.pop())
 
 
-def check_origin(unit, port, app):
+def service_target(unit):
+    expected = listener(HTTP_PORT) if unit == "auto" else None
+    if unit == "auto":
+        unit = "who-probe"
+        if expected:
+            groups = (PROC / str(expected) / "cgroup").read_text()
+            match = re.search(r"/([\w.@:-]+\.service)(?:/|$)", groups, re.M)
+            if not match:
+                raise RuntimeError(f"端口 {HTTP_PORT} 未关联到 systemd 服务")
+            unit = match[1]
+
+    pid = int(systemd(unit, "MainPID") or 0)
+    if not pid or (expected and pid != expected):
+        raise RuntimeError(f"{unit} 没有运行，或主进程与端口 {HTTP_PORT} 不符")
+    proc = PROC / str(pid)
+    cwd = (proc / "cwd").resolve(strict=True)
+    configured = systemd(unit, "WorkingDirectory")
+    if configured and Path(configured).resolve() != cwd:
+        raise RuntimeError(f"{unit} 配置的工作目录与当前进程不一致")
+    args = (proc / "cmdline").read_bytes().decode(errors="replace").split("\0")
+    entry = next((arg for arg in args if arg.endswith(".py")), "")
+    if (Path(entry).name not in ("probe.py", "admin_runner.py")
+            or (cwd / entry).resolve() != cwd / Path(entry).name
+            or not all((cwd / name).is_file() for name in (entry, "probe.py", "static/app.js", "static/index.html"))):
+        raise RuntimeError(f"{unit} 的入口或目录 {cwd} 与 WhoProbe 不符，停止发布")
+
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    parser.add_argument("--port", type=int)
+    port = parser.parse_known_args(args)[0].port
+    if port is None:
+        port = HTTP_PORT if expected or listener(HTTP_PORT) == pid else 8899
+    if not 0 < port <= 65535 or (expected and port != HTTP_PORT):
+        raise RuntimeError(f"{unit} 的 --port 与 Nginx 后端端口不符")
+    bridge = port == HTTP_PORT and listener(BRIDGE_PORT) == pid
+    print(f"服务：{unit}  入口：{cwd / entry}  HTTP：127.0.0.1:{port}"
+          + (f"  TLS 桥：{BRIDGE_PORT}" if bridge else ""))
+    return unit, cwd, port, bridge
+
+
+def check_origin(unit, port, app, bridge):
+    pid = int(systemd(unit, "MainPID") or 0)
+    if not pid or (shutil.which("ss") and listener(port) != pid):
+        raise RuntimeError(f"{unit} 的主进程未监听 HTTP 端口 {port}")
+    if bridge and listener(BRIDGE_PORT) != pid:
+        raise RuntimeError(f"{unit} 未恢复 TLS 桥端口 {BRIDGE_PORT}")
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
     try:
         conn.request("GET", "/who/api/who/ping")
@@ -45,12 +99,12 @@ def check_origin(unit, port, app):
         conn.close()
 
 
-def restart(unit, port, app):
+def restart(unit, port, app, bridge):
     subprocess.run(["systemctl", "restart", unit], check=True)
     for attempt in range(15):
         time.sleep(1)
         try:
-            check_origin(unit, port, app)
+            check_origin(unit, port, app, bridge)
             return
         except (OSError, http.client.HTTPException, RuntimeError, ValueError, subprocess.CalledProcessError):
             if attempt == 14:
@@ -69,8 +123,10 @@ def git_update(root, rev, known, check):
         ).strip()
 
     old = git("rev-parse", "HEAD")
-    if git("rev-parse", "--abbrev-ref", "HEAD") != "main" or git("status", "--porcelain"):
-        raise RuntimeError("服务器 Git 仓库必须在 main 且工作区干净")
+    status = git("status", "--porcelain").splitlines()
+    if (git("rev-parse", "--abbrev-ref", "HEAD") != "main"
+            or any(line != "?? admin_runner.py" for line in status)):
+        raise RuntimeError("服务器 Git 仓库必须在 main 且无本地改动（允许额外的 admin_runner.py）")
     if old not in known:
         raise RuntimeError("服务器提交不在本次 main 历史中，停止发布")
     print(f"Git 目录：{root}，回滚点：{old}")
@@ -84,7 +140,7 @@ def git_update(root, rev, known, check):
         if git("rev-parse", "HEAD") == rev:
             git("reset", "--keep", old)
 
-    return lambda: git("merge", "--ff-only", rev), restore
+    return lambda: git("merge", "--ff-only", "--no-overwrite-ignore", rev), restore
 
 
 def install(source, dest):
@@ -144,15 +200,13 @@ def file_update(root, known, check):
 
 
 def main(unit, mode, rev):
-    directory = Path(systemd(unit, "WorkingDirectory"))
-    if not directory.is_absolute() or not (directory / "probe.py").is_file():
-        raise RuntimeError(f"{unit} 未配置有效的 WhoProbe 工作目录")
-    root = directory.resolve()
+    unit, root, port, bridge = service_target(unit)
+    if (root / "admin_runner.py").exists() and Path("admin_runner.py").exists():
+        raise RuntimeError("发布包包含服务器专用的 admin_runner.py，停止发布")
     lock = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    port = service_port(unit)
     old_app = (root / "static/app.js").read_bytes()
-    check_origin(unit, port, old_app)
+    check_origin(unit, port, old_app, bridge)
     subprocess.run([sys.executable, "-B", "probe.py", "--self-test"], check=True, timeout=90)
     known = {line.split(maxsplit=1)[0] for line in Path("known").read_text().splitlines()}
     check = mode == "check"
@@ -167,11 +221,11 @@ def main(unit, mode, rev):
         apply, restore = update
         try:
             apply()
-            restart(unit, port, Path("static/app.js").read_bytes())
+            restart(unit, port, Path("static/app.js").read_bytes(), bridge)
         except BaseException:
             print("发布失败，正在恢复旧版本…", file=sys.stderr)
             restore()
-            restart(unit, port, old_app)
+            restart(unit, port, old_app, bridge)
             print("已回滚，旧版本源站验证通过", file=sys.stderr)
             raise
     print(f"源站验证通过：{rev}")
@@ -180,5 +234,6 @@ def main(unit, mode, rev):
 if __name__ == "__main__":
     try:
         main(*sys.argv[1:])
-    except (OSError, RuntimeError, subprocess.SubprocessError, http.client.HTTPException, ValueError) as exc:
+    except (OSError, RuntimeError, subprocess.SubprocessError, http.client.HTTPException, ValueError,
+            argparse.ArgumentError) as exc:
         sys.exit(f"服务器发布失败：{exc}")

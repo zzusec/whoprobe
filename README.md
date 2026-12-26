@@ -159,7 +159,13 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ### 在 macOS 本地发布 GitHub main
 
-有权登录服务器的 Mac 打开终端，下载并预检发布脚本：
+在 Mac 上打开本地仓库，拉取脚本后发布。发布命令会自动执行预检，预检失败会停止：
+
+```bash
+git pull --ff-only origin main && bash deploy/publish-mac.sh
+```
+
+没有本地仓库时也可单独下载脚本。`--check` 只预检，不更新文件或重启服务：
 
 ```bash
 curl -fsSLo /tmp/whoprobe-publish-mac.sh https://raw.githubusercontent.com/zzusec/whoprobe/main/deploy/publish-mac.sh
@@ -174,7 +180,9 @@ bash /tmp/whoprobe-publish-mac.sh
 bash /tmp/whoprobe-publish-mac.sh -p 2222
 ```
 
-发布前会检查服务路径、现有版本、自有文件改动及后端自测。Git 部署要求服务器在干净的 `main` 分支且提交属于 GitHub main；普通目录部署只更新已纳入版本的 Python 和静态文件。两种方式都保留服务器配置及数据，更新后检查回环源站的探针接口与静态脚本；重启或检查失败会恢复旧版。公网页面和脚本也会做版本验证。脚本从 GitHub 拉取 main，Mac 不需要已有 WhoProbe 克隆。
+脚本按 Nginx 后端端口 `18899` 找到对应的 systemd 服务，核对主进程、工作目录以及 `probe.py` 或 `admin_runner.py` 入口。没有该端口或未安装 `ss` 时会检查 `who-probe`。自定义服务可用 `UNIT=服务名` 指定。若该进程同时监听 TLS 桥端口 `18449`，重启后也会核对它。
+
+发布前会验证源站并运行后端自测。Git 部署要求服务器在 `main` 分支、提交属于 GitHub main，且没有本地改动（允许服务器专用的未跟踪文件 `admin_runner.py`）。普通目录只备份并更新发布包中的 Python 和静态文件，遇到未知改动会停止。两种方式都保留服务器自有入口、配置和数据。重启或源站检查失败时会尝试恢复旧版；仅公网版本验证失败时会单独报错。
 
 若预检报告服务目录无效，可先运行只读诊断脚本收集 systemd 属性、常见安装路径、容器、监听程序入口及 WhoProbe 域名的 Nginx 路由：
 

@@ -6,7 +6,7 @@ DEFAULT_TARGET=root@100.84.185.29
 target=
 mode=publish
 site=${SITE:-https://who.llkan.com/who/}
-unit=${UNIT:-who-probe}
+unit=${UNIT:-auto}
 repo=${WHOPROBE_REPO:-https://github.com/zzusec/whoprobe.git}
 ssh_args=(-T -o ConnectTimeout=12 -o ServerAliveInterval=15)
 
@@ -15,6 +15,7 @@ usage() {
 用法：bash $0 [--check] [-p 端口] [-i 私钥路径] [-J 跳板机] [用户@主机或 SSH 别名]
 默认目标：$DEFAULT_TARGET；可指定其他用户或 SSH 别名。使用 ~/.ssh/config。
 --check 只预检，不更新或重启服务。需要 root 登录或免密 sudo。
+自动识别 18899 端口的 WhoProbe 服务；其他端口可指定 UNIT=服务名。
 发布 GitHub main，保留服务配置与数据。UNIT=$unit  SITE=$site
 EOF
 }
@@ -55,16 +56,17 @@ asset=$(src show "$rev:static/index.html" | grep -Eo 'app\.js\?v=[0-9.]+' )
 COPYFILE_DISABLE=1 tar -czf "$tmp/upload.tgz" -C "$tmp" release.tar known
 remote='
 set -eu
-stage=$(mktemp -d)
-trap "rm -rf -- $stage" EXIT
+stage=$(mktemp -d /tmp/whoprobe.XXXXXXXX)
+cleanup() { rm -rf -- "$stage"; }
+trap cleanup EXIT
 cd "$stage"
 tar -xzf -
 tar -xf release.tar
 python3 -Bu deploy/publish.py "$@"
 '
-printf -v remote_q '%q' "$remote"
+# SSH 登录 shell 可能是 /bin/sh，不能依赖 Bash 的 $'...' 转义。
 ssh "${ssh_args[@]}" "$target" \
-  "if [ \"\$(id -u)\" = 0 ]; then exec bash -c $remote_q -- $unit $mode $rev; else exec sudo -n bash -c $remote_q -- $unit $mode $rev; fi" \
+  "if [ \"\$(id -u)\" = 0 ]; then exec bash -c '$remote' -- $unit $mode $rev; else exec sudo -n bash -c '$remote' -- $unit $mode $rev; fi" \
   < "$tmp/upload.tgz"
 [ "$mode" = publish ] || exit 0
 

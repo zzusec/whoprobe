@@ -31,6 +31,42 @@ target=${target:-$DEFAULT_TARGET}
 command -v ssh >/dev/null || die "找不到 ssh"
 remote='
 set -u
+show_process_paths() {
+  local process_pid="$1"
+  printf "cwd="
+  readlink -f "/proc/$process_pid/cwd" 2>/dev/null || true
+  printf "exe="
+  readlink -f "/proc/$process_pid/exe" 2>/dev/null || true
+  python3 - "$process_pid" <<PY
+import os
+import sys
+pid = sys.argv[1]
+cwd = os.path.realpath("/proc/" + pid + "/cwd")
+try:
+    argv = open("/proc/" + pid + "/cmdline", "rb").read().split(b"\0")
+except OSError:
+    argv = []
+paths = []
+modules = []
+for index, raw in enumerate(argv):
+    arg = raw.decode("utf-8", "replace")
+    if arg in ("-m",) and index + 1 < len(argv):
+        modules.append(argv[index + 1].decode("utf-8", "replace"))
+    if not arg.endswith((".py", ".sh", ".js", ".mjs", ".cjs")):
+        continue
+    path = arg if os.path.isabs(arg) else os.path.join(cwd, arg)
+    if os.path.isfile(path):
+        path = os.path.realpath(path)
+        if path not in paths:
+            paths.append(path)
+for path in paths:
+    print("script=" + path)
+for module in modules:
+    print("module=" + module)
+if not paths and not modules:
+    print("script=not found in process arguments")
+PY
+}
 echo "=== 匹配的 systemd 服务 ==="
 units=$(systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk "tolower(\$1) ~ /(who|probe)/ && tolower(\$1) !~ /^modprobe/ {print \$1}")
 if [ -z "$units" ]; then
@@ -46,34 +82,7 @@ else
       ""|0|*[!0-9]*) ;;
       *)
         echo "=== $unit 进程路径 ==="
-        printf "cwd="
-        readlink -f "/proc/$pid/cwd" 2>/dev/null || true
-        printf "exe="
-        readlink -f "/proc/$pid/exe" 2>/dev/null || true
-        python3 - "$pid" <<PY
-import os
-import sys
-pid = sys.argv[1]
-cwd = os.path.realpath("/proc/" + pid + "/cwd")
-try:
-    argv = open("/proc/" + pid + "/cmdline", "rb").read().split(b"\0")
-except OSError:
-    argv = []
-paths = []
-for raw in argv:
-    arg = raw.decode("utf-8", "replace")
-    if not arg.endswith((".py", ".sh")):
-        continue
-    path = arg if os.path.isabs(arg) else os.path.join(cwd, arg)
-    if os.path.isfile(path):
-        path = os.path.realpath(path)
-        if path not in paths:
-            paths.append(path)
-for path in paths:
-    print("script=" + path)
-if not paths:
-    print("script=not found in process arguments")
-PY
+        show_process_paths "$pid"
         ;;
     esac
   done <<EOF
@@ -100,7 +109,15 @@ else
 fi
 echo "=== TCP 监听端口 ==="
 if command -v ss >/dev/null 2>&1; then
-  ss -lntp 2>&1 || true
+  ss_output=$(ss -lntp 2>&1 || true)
+  printf "%s\n" "$ss_output"
+  listener_pids=$(printf "%s\n" "$ss_output" | sed -n "s/.*pid=\([0-9][0-9]*\).*/\1/p" | sort -un)
+  for listener_pid in $listener_pids; do
+    line=$(printf "%s\n" "$ss_output" | grep -m1 "pid=$listener_pid," || true)
+    endpoint=$(printf "%s\n" "$line" | awk "{print \$4}")
+    echo "=== 监听进程 $endpoint PID $listener_pid ==="
+    show_process_paths "$listener_pid"
+  done
 else
   echo "未找到 ss"
 fi
